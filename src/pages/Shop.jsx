@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Pagination from '../components/Pagination';
 import ProductCard from '../components/ProductCard';
-import { fetchCategories, fetchProducts } from '../services/products';
+import { fetchCategories, fetchProducts, resolveCategorySlug } from '../services/products';
 import { formatCategoryName } from '../config/siteConfig';
 import usePageMeta from '../hooks/usePageMeta';
 
@@ -38,6 +38,24 @@ export default function Shop() {
   useEffect(() => {
     fetchCategories().then(setCategories).catch(() => {});
   }, []);
+
+  // A renamed category leaves the old slug in shared links. Rewrite the address
+  // bar to the current slug so the filter the customer chose is the one that
+  // loads, and so copying the URL afterwards shares something that still works.
+  useEffect(() => {
+    if (!categorySlug || categories.some((c) => c.slug === categorySlug)) return;
+    let active = true;
+    resolveCategorySlug(categorySlug)
+      .then((moved) => {
+        if (!active || !moved) return;
+        const next = new URLSearchParams(searchParams);
+        next.set('category', moved);
+        next.delete('page');
+        setSearchParams(next, { replace: true });
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [categorySlug, categories, searchParams, setSearchParams]);
 
   useEffect(() => {
     let active = true;

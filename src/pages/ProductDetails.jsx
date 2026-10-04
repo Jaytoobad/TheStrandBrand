@@ -30,6 +30,10 @@ export default function ProductDetails() {
     fetchProductBySlug(slug)
       .then(async (p) => {
         if (!active) return;
+        // A slug that resolves to nothing is a dead link, not a failure. It falls
+        // through to the existing "couldn't find that product" branch, which is
+        // the right message, rather than throwing and looking like a glitch.
+        if (!p) return;
         setProduct(p);
         const r = await fetchApprovedReviews(p.id).catch(() => []);
         if (active) setReviews(r);

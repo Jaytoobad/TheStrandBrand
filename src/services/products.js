@@ -25,8 +25,18 @@ export async function fetchProducts({ categorySlug, isNewArrival, isFeatured, se
     .eq('is_active', true);
 
   if (categorySlug) {
-    const { data: cat } = await supabase.from('categories').select('id').eq('slug', categorySlug).single();
-    if (cat) query = query.eq('category_id', cat.id);
+    // A renamed category leaves the old slug in the URL. Falling through with no
+    // filter at all would list every product in the shop under the heading for
+    // the category the customer actually chose, which is worse than showing none.
+    const current = await resolveCategorySlug(categorySlug);
+    if (!current) return [];
+    const { data: target } = await supabase
+      .from('categories')
+      .select('id')
+      .eq('slug', current)
+      .maybeSingle();
+    if (!target) return [];
+    query = query.eq('category_id', target.id);
   }
   if (isNewArrival) query = query.eq('is_new_arrival', true);
   if (isFeatured) query = query.eq('is_featured', true);
@@ -65,15 +75,63 @@ export async function fetchCartPrices(productIds) {
   return data;
 }
 
-export async function fetchProductBySlug(slug) {
+// A slug goes stale whenever a record is renamed: the admin form regenerates the
+// slug from the name on every save, so a link already shared on WhatsApp or
+// bookmarked by a customer would 404. Migration 0020 records the old value on
+// every change, so a stale link can be followed to the record it used to point at.
+//
+// Renames chain. Rename a product twice and the table holds a->b and b->c, so a
+// customer still holding the original link `a` needs both hops followed. The hop
+// count is capped and every visited slug is remembered, so a cycle introduced by
+// reusing a vacated slug terminates instead of spinning.
+const MAX_REDIRECT_HOPS = 5;
+
+async function followSlugRedirects(kind, slug) {
+  let current = slug;
+  const seen = new Set([slug]);
+
+  for (let hop = 0; hop < MAX_REDIRECT_HOPS; hop += 1) {
+    const { data, error } = await supabase
+      .from('slug_redirects')
+      .select('new_slug')
+      .eq('kind', kind)
+      .eq('old_slug', current)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) return current;
+    if (seen.has(data.new_slug)) return current;
+    seen.add(data.new_slug);
+    current = data.new_slug;
+  }
+  return current;
+}
+
+export async function resolveCategorySlug(slug) {
+  return followSlugRedirects('category', slug);
+}
+
+async function fetchProductRowBySlug(slug) {
   const { data, error } = await supabase
     .from('products')
     .select('*, categories(name, slug, sold_by_inches), product_images(*), product_variants(*)')
     .eq('slug', slug)
     .eq('is_active', true)
-    .single();
+    .maybeSingle();
   if (error) throw error;
   return data;
+}
+
+// Returns null when the slug is unknown, rather than throwing, so the page can
+// show "we couldn't find that product" for a dead link instead of a generic
+// failure message that suggests trying again might help.
+export async function fetchProductBySlug(slug) {
+  const direct = await fetchProductRowBySlug(slug);
+  if (direct) return direct;
+
+  const current = await followSlugRedirects('product', slug);
+  if (current === slug) return null;
+
+  return fetchProductRowBySlug(current);
 }
 
 export async function fetchApprovedReviews(productId) {
