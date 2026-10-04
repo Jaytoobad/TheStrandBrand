@@ -73,33 +73,38 @@ Current canonical URL: `https://the-strand-brand.vercel.app` until a custom doma
 - [x] Supabase Auth Site URL corrected 2 October 2026. It was pointing at `https://the-strand-brand-code-com1.vercel.app/` — a **preview deployment**, not the shop. That value is the fallback redirect Supabase uses when a requested `redirect_to` is not allowlisted, so any auth email that fell through landed on a preview URL. Now `https://the-strand-brand.vercel.app/`
 - [x] Supabase Edge Function secret `PUBLIC_SITE_URL` set to the current Vercel URL on 1 October 2026
 
-### `thestrandbrand.com` — owned but not yet pointed anywhere
+### `thestrandbrand.com` — LIVE 4 October 2026
 
-Registered 2 October 2026 on Cloudflare (`craig`/`margaret` nameservers), so the
-name is yours. It has **no A record and does not resolve**, and nothing answers on
-it yet.
+The domain was bought on Cloudflare (`craig`/`margaret` nameservers). DNS was
+configured on 4 October 2026 and is live:
 
-`thestrandbrand.com` is already allowlisted for redirects (both `/reset-password`
-and `/**`), so auth will work the moment DNS is live. Deliberately **not** changed
-yet, because both of these would break on the current site if pointed at a domain
-that does not resolve — password-reset emails and order-confirmation emails would
-send customers to a dead address:
+- `thestrandbrand.com` → A `64.29.17.65` / `216.198.79.65`
+- `www.thestrandbrand.com` → CNAME `f6d4853f9f565f5b.vercel-dns-017.com`
 
-- Supabase Auth **Site URL** — leave on `https://the-strand-brand.vercel.app/`
-- Edge Function secret **`PUBLIC_SITE_URL`** — leave on the Vercel URL
+Both set to **DNS only** (grey cloud), which is deliberate: with Cloudflare's
+orange-cloud proxy on, Cloudflare terminates TLS in front of Vercel and
+interferes with Vercel issuing its certificate.
 
-Do these in one pass, after DNS resolves and the domain is attached in Vercel:
+SSL is issued and `https://www.thestrandbrand.com` serves the shop, verified
+against the production bundle. `http://` → `https://` redirects correctly.
 
-- [ ] Add the domain in Vercel → Project → Settings → Domains
-- [ ] Confirm `https://thestrandbrand.com` loads the shop (SSL issued) before touching anything else
-- [ ] Supabase → Authentication → URL Configuration: Site URL → `https://thestrandbrand.com`
-- [ ] `supabase secrets set PUBLIC_SITE_URL=https://thestrandbrand.com`
-- [ ] Vercel env var `VITE_PUBLIC_SITE_URL` → `https://thestrandbrand.com`, then redeploy (this also updates the link preview, sitemap and robots.txt)
+Done in this pass:
+
+- [x] Domain added in Vercel and both records published in Cloudflare
+- [x] SSL issued; the shop loads over HTTPS on the new domain
+- [x] `https://thestrandbrand.com` and `https://www.thestrandbrand.com/**` added to the Supabase redirect allowlist. Additive — every previous entry, including the production `/reset-password` and the preview patterns, was preserved
+- [x] Supabase Auth **Site URL** → `https://thestrandbrand.com` (it had been pointing at `https://the-strand-brand-code-com1.vercel.app/`, a preview deployment)
+- [x] Edge Function secret `PUBLIC_SITE_URL=https://thestrandbrand.com`
+- [x] `VITE_PUBLIC_SITE_URL` and `PUBLIC_SITE_URL` updated in `.env.example`, `.env` and `README.md`
+
+Still to do:
+
+- [ ] **Set the apex as the primary domain.** Vercel made `www` primary, so the apex currently 308-redirects to it. Vercel → Project → Settings → Domains → the `thestrandbrand.com` card → Make Primary. Until this is done every customer email link takes one extra redirect hop
+- [ ] **Set the Vercel Production env var `VITE_PUBLIC_SITE_URL=https://thestrandbrand.com` and redeploy.** The Supabase side is switched but the deployed bundle still carries the old Vercel URL, so it is building auth redirect links from it. This also updates the sitemap, `robots.txt` and link previews. Note the old URL is still allowlisted, so nothing is broken in the meantime — it is just inconsistent
 - [ ] Brevo: add and verify the domain (DNS records), then change the sender to `hello@thestrandbrand.com`
 - [ ] Resend: verify the domain, then set `ORDER_NOTIFICATION_FROM_EMAIL` (this also gives order emails a matching sender instead of a `vercel.app` address)
-- [ ] Update `VITE_PUBLIC_SITE_URL` and `PUBLIC_SITE_URL` in `.env.example`
 - [ ] Submit `https://thestrandbrand.com/sitemap.xml` to Google Search Console
-- [ ] Optional but recommended: rename the Vercel project to `thestrandbrand` so the fallback `vercel.app` address also has no hyphens. Do it at the same time, since it changes the URL
+- [ ] Optional: rename the Vercel project to `thestrandbrand` so the fallback `vercel.app` address also carries no hyphens. Best done now that the custom domain is the primary one, since it changes the deployment URL
 
 ## 7. Payments (before accepting real money)
 
