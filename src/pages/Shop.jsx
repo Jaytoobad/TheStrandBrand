@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import Pagination from '../components/Pagination';
 import ProductCard from '../components/ProductCard';
 import { fetchCategories, fetchProducts } from '../services/products';
 import { formatCategoryName } from '../config/siteConfig';
 import usePageMeta from '../hooks/usePageMeta';
+
+// Twelve keeps a four-across grid to three tidy rows on desktop without hiding
+// so much of the catalogue that browsing feels like paging through a phone book.
+const PAGE_SIZE = 12;
 
 export default function Shop() {
   usePageMeta('Shop', 'Browse premium wigs, including body wave, bone straight, curly and more.');
@@ -19,12 +24,16 @@ export default function Shop() {
   // Bumped by the retry button, because re-setting a param to the value it
   // already has is a no-op and would never re-run the fetch.
   const [reloadKey, setReloadKey] = useState(0);
+  const resultsRef = useRef(null);
 
   const categorySlug = searchParams.get('category') || '';
   const filter = searchParams.get('filter') || '';
   const search = searchParams.get('search') || '';
   const sort = searchParams.get('sort') || 'newest';
   const hasActiveFilters = Boolean(categorySlug || filter || search);
+
+  const requestedPage = Number.parseInt(searchParams.get('page') || '1', 10);
+  const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
   useEffect(() => {
     fetchCategories().then(setCategories).catch(() => {});
@@ -55,11 +64,43 @@ export default function Shop() {
     return cat ? cat.name : 'Shop All';
   }, [search, filter, categorySlug, categories]);
 
+  const pageCount = Math.max(1, Math.ceil(products.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const firstIndex = (currentPage - 1) * PAGE_SIZE;
+  const visibleProducts = products.slice(firstIndex, firstIndex + PAGE_SIZE);
+
   function updateParam(key, value) {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value); else next.delete(key);
+    if (key !== 'page') next.delete('page');
     setSearchParams(next);
   }
+
+  function goToPage(nextPage) {
+    const target = Math.min(Math.max(nextPage, 1), pageCount);
+    updateParam('page', target > 1 ? String(target) : '');
+  }
+
+  const firstRenderPage = useRef(currentPage);
+
+  useEffect(() => {
+    if (loading) return;
+    if (firstRenderPage.current !== currentPage) {
+      firstRenderPage.current = currentPage;
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      resultsRef.current?.scrollIntoView({
+        behavior: reduced ? 'auto' : 'smooth',
+        block: 'start',
+      });
+    }
+  }, [currentPage, loading]);
+
+  useEffect(() => {
+    if (loading || page === currentPage) return;
+    const next = new URLSearchParams(searchParams);
+    next.set('page', String(currentPage));
+    setSearchParams(next, { replace: true });
+  }, [page, currentPage, loading, searchParams, setSearchParams]);
 
   function clearFilters() {
     setSearchParams({});
@@ -94,9 +135,11 @@ export default function Shop() {
         </aside>
 
         <div className="shop-main">
-          <div className="shop-toolbar">
+          <div className="shop-toolbar" ref={resultsRef}>
             <span aria-live="polite">
-              {loading ? 'Loading…' : `${products.length} product${products.length === 1 ? '' : 's'}`}
+              {loading
+                ? 'Loading…'
+                : `Showing ${firstIndex + 1}–${firstIndex + visibleProducts.length} of ${products.length} product${products.length === 1 ? '' : 's'}`}
             </span>
             <div className="shop-toolbar-controls">
               <select
@@ -135,9 +178,12 @@ export default function Shop() {
               )}
             </div>
           ) : (
-            <div className="product-grid">
-              {products.map((p) => <ProductCard key={p.id} product={p} />)}
-            </div>
+            <>
+              <div className="product-grid">
+                {visibleProducts.map((p) => <ProductCard key={p.id} product={p} />)}
+              </div>
+              <Pagination page={currentPage} pageCount={pageCount} onPageChange={goToPage} />
+            </>
           )}
         </div>
       </div>

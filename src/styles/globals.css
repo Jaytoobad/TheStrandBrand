@@ -768,6 +768,73 @@ html, body { overflow-x: hidden; }
 }
 .shop-main .empty-state p { margin: 0 0 22px; }
 .product-skeleton { aspect-ratio: 3/4.4; }
+
+/* ============================= PRODUCT PAGINATION ========================= */
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--color-border);
+}
+.pagination-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pagination-page,
+.pagination-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-black);
+  font-family: inherit;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+.pagination-page:hover:not(.is-current),
+.pagination-step:hover:not(:disabled) {
+  background: var(--color-black);
+  border-color: var(--color-black);
+  color: #fff;
+}
+.pagination-page.is-current {
+  background: var(--color-black);
+  border-color: var(--color-black);
+  color: #fff;
+  font-weight: 600;
+}
+.pagination-step:disabled { opacity: 0.4; cursor: not-allowed; }
+.pagination-page:focus-visible,
+.pagination-step:focus-visible {
+  outline: 2px solid var(--color-black);
+  outline-offset: 2px;
+}
+.pagination-gap {
+  min-width: 24px;
+  text-align: center;
+  color: var(--color-text-muted);
+}
+@media (max-width: 560px) {
+  .pagination { gap: 6px; }
+  .pagination-page, .pagination-step { min-width: 36px; height: 36px; padding: 0 9px; font-size: 0.72rem; }
+}
 /* ============================= PRODUCT DETAILS ============================= */
 .product-details {
   display: grid;
