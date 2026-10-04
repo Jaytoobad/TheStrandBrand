@@ -52,10 +52,14 @@ if (sort === 'price_asc' || sort === 'price_desc') {
 
 // Current prices for the products in a cart, so the cart never shows an old
 // price after the shop changes it (the server always charges today's price).
+// `allow_preorder` has to be selected explicitly: CartContext reads it to decide
+// whether a line has a stock ceiling at all, and it was missing here, so every
+// made-to-order product read as stock-tracked and its cart line was capped (or
+// dropped) against a stock number that does not apply to it.
 export async function fetchCartPrices(productIds) {
   const { data, error } = await supabase
     .from('products')
-    .select('id, price, sale_price, stock, is_active, categories(sold_by_inches), product_variants(id, price, price_adjustment, stock)')
+    .select('id, price, sale_price, stock, is_active, allow_preorder, categories(sold_by_inches), product_variants(id, price, price_adjustment, stock)')
     .in('id', productIds);
   if (error) throw error;
   return data;

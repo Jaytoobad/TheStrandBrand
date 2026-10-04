@@ -35,9 +35,14 @@ export default function AdminProductForm() {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState({
+  // Defaults to stock-tracked, matching the column default set by migration 0019.
+// It used to default to true here AND in the database, which meant every product
+// was made-to-order: the stock ceiling was skipped at checkout and stock was
+// never decremented on payment, so the "N in stock" the shop published was
+// never enforced. Made-to-order stays available as an explicit opt-in.
+const [form, setForm] = useState({
     name: '', description: '', category_id: '', price: '', sale_price: '', stock: 0,
-    allow_preorder: true, is_new_arrival: false, is_featured: false, is_active: true,
+    allow_preorder: false, is_new_arrival: false, is_featured: false, is_active: true,
   });
   const [images, setImages] = useState([]); // [{ url, is_primary, sort_order }]
   const [variants, setVariants] = useState([]); // [{ option_name, option_value, price, price_adjustment, stock }]
@@ -146,7 +151,7 @@ export default function AdminProductForm() {
           setForm({
             name: p.name, description: p.description || '', category_id: p.category_id || '',
             price: p.price, sale_price: p.sale_price || '', stock: p.stock,
-            allow_preorder: p.allow_preorder ?? true,
+            allow_preorder: p.allow_preorder ?? false,
             is_new_arrival: p.is_new_arrival, is_featured: p.is_featured, is_active: p.is_active,
           });
           setImages(p.product_images.map((im) => ({ url: im.url, is_primary: im.is_primary, sort_order: im.sort_order })));
@@ -331,8 +336,9 @@ export default function AdminProductForm() {
         price: productPrice,
         sale_price: form.sale_price ? Number(form.sale_price) : null,
         // Real stock lives on each length, so the product row carries none.
-        // Preorder stays available so a length can be made to order.
         stock: soldByInches ? 0 : Number(form.stock),
+        // Sent explicitly rather than left to the column default, so what the
+        // merchant sees on the checkbox is exactly what gets stored.
         allow_preorder: form.allow_preorder,
         is_new_arrival: form.is_new_arrival,
         is_featured: form.is_featured,
