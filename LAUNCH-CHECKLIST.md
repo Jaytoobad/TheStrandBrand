@@ -60,8 +60,8 @@ Fees are edited in **Admin → Settings → Delivery fees** (no code change need
 | [x] | Supabase custom SMTP configuration | Brevo SMTP is enabled at `smtp-relay.brevo.com:587` |
 | [ ] | Verify email sender and delivery | Verify the configured sender address in Brevo, then send a safe auth-email test |
 | [x] | Branded email templates | Confirm sign up and Reset password templates saved in Supabase on 1 October 2026; required URL variables retained |
-| [ ] | Order confirmation emails (Resend) | Needs Edge Function secrets `RESEND_API_KEY` and `ORDER_NOTIFICATION_FROM_EMAIL`. Resend needs a verified domain, so this waits until you own one. Until then no order emails are sent (the code skips them safely) |
-| [ ] | Order SMS (Twilio) | Needs `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`. Optional. Without them, SMS is skipped |
+| [ ] | Order confirmation emails (Resend) | Needs Edge Function secrets `RESEND_API_KEY` and `ORDER_NOTIFICATION_FROM_EMAIL`. Re-confirmed absent from `supabase secrets list` on 2 October 2026, so no order emails are sent (the code skips them safely). Resend needs a verified domain, which `thestrandbrand.com` can provide |
+| [ ] | Order SMS (Twilio) | Needs `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`. Also confirmed absent on 2 October 2026. Optional, but it is the only notification channel that needs no domain |
 | [ ] | **Consequence of the two rows above: nobody is told when an order arrives.** With neither channel configured, a paid order sits in Admin → Orders until somebody opens the dashboard and looks. The customer sees "Order Confirmed" and can track it, so nothing looks broken — which is exactly why this can go unnoticed while real orders go unfulfilled for days. For a shop taking live money this is the most important line in this table. Cheapest fix is the SMS one (Twilio needs no domain); the email channel additionally needs a domain you own, which also removes the `vercel.app` address from every customer email |
 
 ## 6. Current site URL and custom domain
@@ -70,19 +70,36 @@ Current canonical URL: `https://the-strand-brand.vercel.app` until a custom doma
 
 - [x] Local `.env` and `.env.example` use the current Vercel URL
 - [x] Vercel `VITE_PUBLIC_SITE_URL` is set to `https://the-strand-brand.vercel.app` for Production; live contact page verified after deployment
-- [x] Supabase Auth Site URL set to `https://the-strand-brand.vercel.app/`; production reset-password URL already allowlisted
+- [x] Supabase Auth Site URL corrected 2 October 2026. It was pointing at `https://the-strand-brand-code-com1.vercel.app/` — a **preview deployment**, not the shop. That value is the fallback redirect Supabase uses when a requested `redirect_to` is not allowlisted, so any auth email that fell through landed on a preview URL. Now `https://the-strand-brand.vercel.app/`
 - [x] Supabase Edge Function secret `PUBLIC_SITE_URL` set to the current Vercel URL on 1 October 2026
 
-### When you buy a custom domain
+### `thestrandbrand.com` — owned but not yet pointed anywhere
+
+Registered 2 October 2026 on Cloudflare (`craig`/`margaret` nameservers), so the
+name is yours. It has **no A record and does not resolve**, and nothing answers on
+it yet.
+
+`thestrandbrand.com` is already allowlisted for redirects (both `/reset-password`
+and `/**`), so auth will work the moment DNS is live. Deliberately **not** changed
+yet, because both of these would break on the current site if pointed at a domain
+that does not resolve — password-reset emails and order-confirmation emails would
+send customers to a dead address:
+
+- Supabase Auth **Site URL** — leave on `https://the-strand-brand.vercel.app/`
+- Edge Function secret **`PUBLIC_SITE_URL`** — leave on the Vercel URL
+
+Do these in one pass, after DNS resolves and the domain is attached in Vercel:
 
 - [ ] Add the domain in Vercel → Project → Settings → Domains
-- [ ] Vercel env var `VITE_PUBLIC_SITE_URL` → `https://yourdomain`, then redeploy (this also updates the link preview, sitemap and robots.txt)
-- [ ] Supabase → Authentication → URL Configuration: Site URL + Redirect URL `https://yourdomain/reset-password`
-- [ ] Supabase Edge Function secret `PUBLIC_SITE_URL=https://yourdomain`
-- [ ] Brevo: add and verify the domain (DNS records), then change the sender to `hello@yourdomain`
-- [ ] Resend: verify the domain, then set `ORDER_NOTIFICATION_FROM_EMAIL`
-- [ ] Update `contactEmail` in `siteConfig.js`
-- [ ] When a custom domain is purchased, update `VITE_PUBLIC_SITE_URL` and `PUBLIC_SITE_URL` in `.env.example`, local/Vercel config, and Supabase Auth
+- [ ] Confirm `https://thestrandbrand.com` loads the shop (SSL issued) before touching anything else
+- [ ] Supabase → Authentication → URL Configuration: Site URL → `https://thestrandbrand.com`
+- [ ] `supabase secrets set PUBLIC_SITE_URL=https://thestrandbrand.com`
+- [ ] Vercel env var `VITE_PUBLIC_SITE_URL` → `https://thestrandbrand.com`, then redeploy (this also updates the link preview, sitemap and robots.txt)
+- [ ] Brevo: add and verify the domain (DNS records), then change the sender to `hello@thestrandbrand.com`
+- [ ] Resend: verify the domain, then set `ORDER_NOTIFICATION_FROM_EMAIL` (this also gives order emails a matching sender instead of a `vercel.app` address)
+- [ ] Update `VITE_PUBLIC_SITE_URL` and `PUBLIC_SITE_URL` in `.env.example`
+- [ ] Submit `https://thestrandbrand.com/sitemap.xml` to Google Search Console
+- [ ] Optional but recommended: rename the Vercel project to `thestrandbrand` so the fallback `vercel.app` address also has no hyphens. Do it at the same time, since it changes the URL
 
 ## 7. Payments (before accepting real money)
 
