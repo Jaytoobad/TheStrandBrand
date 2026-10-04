@@ -99,8 +99,8 @@ Done in this pass:
 
 Still to do:
 
-- [ ] **Set the apex as the primary domain.** Vercel made `www` primary, so the apex currently 308-redirects to it. Vercel → Project → Settings → Domains → the `thestrandbrand.com` card → Make Primary. Until this is done every customer email link takes one extra redirect hop
-- [ ] **Set the Vercel Production env var `VITE_PUBLIC_SITE_URL=https://thestrandbrand.com` and redeploy.** The Supabase side is switched but the deployed bundle still carries the old Vercel URL, so it is building auth redirect links from it. This also updates the sitemap, `robots.txt` and link previews. Note the old URL is still allowlisted, so nothing is broken in the meantime — it is just inconsistent
+- [x] **The apex is the primary domain.** Both `https://thestrandbrand.com` and `https://www.thestrandbrand.com` now return 200 directly, with no redirect between them. The TLS certificate is `CN=thestrandbrand.com` (Let's Encrypt, valid to 2 January 2027), and Supabase accepted the apex as a password-reset `redirect_to` with a 200 rather than rejecting it as not allowlisted
+- [ ] **Set the Vercel Production env var `VITE_PUBLIC_SITE_URL=https://thestrandbrand.com` and redeploy.** This is the only thing still holding the domain back, and it is confirmed un-done by inspecting the live output: all 48 URLs in `sitemap.xml`, the `Sitemap:` line in `robots.txt`, and every `<link rel="canonical">` and `<meta property="og:url">` still say `https://the-strand-brand.vercel.app`. Nothing is broken in the meantime (the old URL is still allowlisted), but **do not submit the sitemap to Google Search Console until this is done**, or you would be submitting 48 URLs on the wrong domain
 - [ ] Brevo: add and verify the domain (DNS records), then change the sender to `hello@thestrandbrand.com`
 - [ ] Resend: verify the domain, then set `ORDER_NOTIFICATION_FROM_EMAIL` (this also gives order emails a matching sender instead of a `vercel.app` address)
 - [ ] Submit `https://thestrandbrand.com/sitemap.xml` to Google Search Console
