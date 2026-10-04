@@ -17,12 +17,40 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
-// The customer's address as seen by Supabase. x-forwarded-for can be a list,
-// so the first entry is the real client.
+// The right-most parseable x-forwarded-for entry is the one appended by the last
+// proxy that actually held a socket. Kong is the gateway in front of every Edge
+// Function, so that hop is the address the request really came from and the
+// client cannot choose it — it can only prepend to it.
+//
+// cf-connecting-ip is only consulted as a fallback, never preferred. Cloudflare
+// overwrites that header, but Cloudflare is not necessarily in front of this
+// project, and Kong does not strip it — so a caller reaching the function
+// directly could set it to anything. Trusting it first would have reintroduced
+// exactly the spoofing this function exists to stop.
+//
+// Anything that still fails to parse as an address is refused rather than used
+// as a bucket key. A garbage key is harmless (it is still a key the caller
+// cannot rotate), but collapsing every malformed caller onto one shared key
+// would let one attacker exhaust the bucket for everybody behind that gateway.
 export function clientIdentifier(req: Request): string {
   const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0].trim();
-  return req.headers.get('cf-connecting-ip')?.trim() || 'unknown';
+  if (forwarded) {
+    const hops = forwarded.split(',').map((hop) => hop.trim()).filter(Boolean);
+    for (let i = hops.length - 1; i >= 0; i -= 1) {
+      if (isAddress(hops[i])) return hops[i];
+    }
+  }
+
+  const connectingIp = req.headers.get('cf-connecting-ip')?.trim();
+  if (isAddress(connectingIp)) return connectingIp;
+
+  return 'unidentified';
+}
+
+function isAddress(value: string | undefined | null): value is string {
+  if (!value) return false;
+  if (value.length > 45) return false;
+  return /^[0-9a-fA-F:.]{3,45}$/.test(value) && /[0-9]/.test(value);
 }
 
 type Limit = {

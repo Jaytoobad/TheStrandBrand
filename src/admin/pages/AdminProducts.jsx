@@ -57,7 +57,7 @@ export default function AdminProducts() {
                     pricedVariants(p).length
                       ? <span>From {formatMoney(displayPrice(p))} <span className="cell-muted">· {pricedVariants(p).length} lengths</span></span>
                       : <span className="text-error">No lengths set</span>
-                  ) : formatMoney(p.sale_price ?? p.price)}
+                  ) : formatMoney(displayPrice(p))}
                 </td>
                 <td data-label="Stock">
                   {isSoldByLength(p) ? (

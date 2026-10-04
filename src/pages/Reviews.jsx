@@ -175,7 +175,20 @@ function WriteReviewSection({ user, showToast, requestedSlug, onSubmitted }) {
       });
       setComment('');
       setRating('5');
-      setEligible((current) => current.filter((item) => keyFor(item) !== keyFor(chosen)));
+      // Drop the reviewed item AND move the selection on. Removing the option
+      // while `selectedKey` still pointed at it left the select rendering blank
+      // (React re-applies `value`, finds no match, and the browser sets
+      // selectedIndex to -1), so the next Submit hit `if (!chosen) return` and
+      // did nothing at all — no toast, no error, comment still in the box.
+      // Both updates read `eligible` from this handler rather than from inside a
+      // state updater, which must stay pure (StrictMode double-invokes it).
+      const remaining = eligible.filter((item) => keyFor(item) !== keyFor(chosen));
+      setEligible(remaining);
+      setSelectedKey(
+        remaining.some((item) => keyFor(item) === selectedKey)
+          ? selectedKey
+          : remaining.length ? keyFor(remaining[0]) : '',
+      );
       showToast('Thank you. Your review was sent for a quick check before it appears.');
       onSubmitted();
     } catch (error) {

@@ -4,7 +4,7 @@ import { THUMB_WIDTH, imageFallback, thumbUrl } from '../lib/imageUrl';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { addToWishlist, removeFromWishlist } from '../services/wishlist';
-import { displayPrice, isSoldByLength, isSoldOut, pricedVariants, priceRange } from '../lib/pricing';
+import { buyableVariants, displayPrice, isSoldByLength, isSoldOut, pricedVariants, priceRange } from '../lib/pricing';
 import { useState } from 'react';
 
 export default function ProductCard({ product, isWishlisted = false }) {
@@ -21,6 +21,11 @@ export default function ProductCard({ product, isWishlisted = false }) {
   const onSale = !soldByLength && product.sale_price != null && product.sale_price < product.price;
   const outOfStock = isSoldOut(product) && !product.allow_preorder;
   const lengths = soldByLength ? pricedVariants(product) : [];
+  // "N lengths available" has to count lengths a customer can actually buy,
+  // otherwise a product with three lengths and two of them sold out still
+  // claims three are available while the "From" price beside it has jumped to
+  // the surviving length.
+  const buyableLengths = soldByLength ? buyableVariants(product) : [];
   const cheapest = displayPrice(product);
   const range = priceRange(product);
 
@@ -78,7 +83,7 @@ export default function ProductCard({ product, isWishlisted = false }) {
         </div>
         {soldByLength && lengths.length > 0 && (
           <p className="product-card-lengths">
-            {range ? `${formatMoney(range.min)} – ${formatMoney(range.max)}` : `${lengths.length} length${lengths.length === 1 ? '' : 's'} available`}
+            {range ? `${formatMoney(range.min)} – ${formatMoney(range.max)}` : `${buyableLengths.length} length${buyableLengths.length === 1 ? '' : 's'} available`}
           </p>
         )}
       </div>

@@ -34,14 +34,17 @@ export default function AdminLogin() {
     if (!emailValue || !passwordValue) { setError('Enter your email and password.'); return; }
 
     // Cheap local check first so a script looping this form is slowed even
-    // before it reaches the server.
+    // before it reaches the server. It only ever *warns*: `blockedUntil` is a
+    // flat 15 minutes from the eighth failure, but the server counts a rolling
+    // 15-minute window, so it will usually allow a retry well before this timer
+    // expires. Returning early here short-circuited the server check below and
+    // locked the owner out for the full 15 minutes with no way to tell the block
+    // had already lifted. The server remains the only thing that actually blocks.
     const wait = blockedUntil ? blockedUntil - Date.now() : 0;
-    if (wait > 0) {
-      setError(`Too many failed attempts. Try again in ${Math.ceil(wait / 1000)} seconds.`);
-      return;
-    }
+    setError(wait > 0
+      ? `Too many failed attempts. Try again in ${Math.ceil(wait / 1000)} seconds, or ask another administrator to check.`
+      : '');
 
-    setError('');
     setLoading(true);
 
     // Ask the server whether this email is throttled *before* submitting the
@@ -54,6 +57,10 @@ export default function AdminLogin() {
         setLoading(false);
         return;
       }
+      // The server says this address is clear, so its rolling window has
+      // expired. Drop the local timer rather than making the owner sit out a
+      // block the server no longer considers active.
+      setBlockedUntil(null);
     } catch {
       // Counter unavailable — fall through and let Supabase decide.
     }

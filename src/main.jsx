@@ -18,12 +18,20 @@ initErrorReporter();
 
 // After a new deploy, an open tab may request a page chunk that no longer
 // exists. Reload once to pick up the latest build instead of showing an error.
+// Storage access is wrapped because every other read in this app is — a browser
+// blocking site data throws SecurityError, and an exception here would abort
+// the one-shot reload, leaving the customer on the stale-chunk error.
 window.addEventListener('vite:preloadError', (event) => {
   const key = 'chunk-reload-at';
-  const last = Number(sessionStorage.getItem(key) || 0);
+  let last = 0;
+  try {
+    last = Number(sessionStorage.getItem(key) || 0);
+  } catch {
+    // Storage unavailable — treat as "never reloaded" so the reload still runs.
+  }
   if (Date.now() - last > 10000) {
     event.preventDefault();
-    sessionStorage.setItem(key, String(Date.now()));
+    try { sessionStorage.setItem(key, String(Date.now())); } catch { /* not fatal */ }
     window.location.reload();
   }
 });

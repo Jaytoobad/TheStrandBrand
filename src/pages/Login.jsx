@@ -53,7 +53,15 @@ export default function Login() {
         posthog.identify(user.id);
         posthog.capture('user_logged_in', { method: 'password' });
       }
-      navigate(location.state?.from?.pathname || '/account');
+      // Carry the whole original location, not just its pathname: `from` is set
+      // from a location object, so dropping search and hash sent a customer
+      // bounced off a deep link with a query string to /account instead of
+      // back where they were going.
+      const from = location.state?.from;
+      const destination = from?.pathname
+        ? `${from.pathname}${from.search || ''}${from.hash || ''}`
+        : '/account';
+      navigate(destination, { replace: true });
     } catch (err) {
       if (canCapturePostHog()) posthog.captureException(err);
       showToast(friendlyAuthError(err), 'error');

@@ -15,11 +15,20 @@ export default function AccountAddresses() {
   const [editing, setEditing] = useState(null);
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const { showToast } = useToast();
 
+  // A rejected fetch was unhandled here, so any network or RLS error left the
+  // list at its empty default and the page claimed "No saved addresses yet." —
+  // a false statement about the customer's own data — alongside an unhandled
+  // rejection. Report the failure instead of pretending the list is empty.
   function load() {
-    fetchAddresses(user.id).then(setAddresses).finally(() => setLoading(false));
+    setLoadError(false);
+    fetchAddresses(user.id)
+      .then(setAddresses)
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false));
   }
 
   useEffect(() => { if (user) load(); }, [user]);
@@ -69,9 +78,16 @@ export default function AccountAddresses() {
   async function confirmDelete() {
     const id = pendingDeleteId;
     setPendingDeleteId(null);
-    await deleteAddress(id);
-    showToast('Address deleted');
-    load();
+    // ConfirmDialog calls this as onClick, so a rejection was never seen by
+    // React: the address stayed in the list with no toast and no explanation,
+    // and the customer just clicked Delete again.
+    try {
+      await deleteAddress(id);
+      showToast('Address deleted');
+      load();
+    } catch {
+      showToast('Could not delete that address. Please try again.', 'error');
+    }
   }
 
   function startEditing(address) {
@@ -86,7 +102,11 @@ export default function AccountAddresses() {
         <button className="btn btn-outline btn-sm" onClick={() => startEditing({ ...emptyAddress })}>+ Add Address</button>
       </div>
 
-      {loading ? null : addresses.length === 0 && !editing ? (
+      {loading ? null : loadError ? (
+        <p className="empty-state" role="alert">
+          We could not load your saved addresses. Please check your connection and try again.
+        </p>
+      ) : addresses.length === 0 && !editing ? (
         <p className="empty-state">No saved addresses yet.</p>
       ) : (
         <div className="address-list">

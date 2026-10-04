@@ -118,14 +118,27 @@ Deno.serve(async (req) => {
       return json({ error: 'Missing required checkout information.' }, 400);
     }
 
+    // This endpoint is public and unauthenticated, so the shape of the payload
+    // is bounded here too. Without a cap, one POST could send thousands of
+    // lines and force thousands of sequential database round trips below.
+    if (items.length > 50) {
+      return json({ error: 'Your cart has too many separate items. Please contact us on WhatsApp to place a bulk order.' }, 400);
+    }
+
     // The browser validates all of this, but this endpoint is public and
     // unauthenticated, so it is checked again here rather than trusted. Without
     // it a scripted caller could file orders with no name and a junk phone
-    // number, which the business could not contact about delivery.
-    const name = String(customer.name ?? '').trim();
-    const email = String(customer.email).trim();
-    const phone = String(customer.phone ?? '').replace(/\s+/g, '');
-    const city = String(delivery.city ?? '').trim();
+    // number, which the business could not contact about delivery. Lengths are
+    // capped because these are stored as unbounded `text` columns.
+    const name = String(customer.name ?? '').trim().slice(0, 200);
+    const email = String(customer.email).trim().slice(0, 254);
+    const phone = String(customer.phone ?? '').replace(/\s+/g, '').slice(0, 20);
+    const city = String(delivery.city ?? '').trim().slice(0, 200);
+    const area = delivery.area == null ? null : String(delivery.area).trim().slice(0, 300) || null;
+    const digitalAddress =
+      delivery.digitalAddress == null ? null : String(delivery.digitalAddress).trim().slice(0, 300) || null;
+    const directions =
+      delivery.directions == null ? null : String(delivery.directions).trim().slice(0, 1000) || null;
 
     if (name.length < 2) {
       return json({ error: 'Please enter your full name.' }, 400);
@@ -220,6 +233,26 @@ if (variantIds.length) {
   variantsById = new Map((variantRows || []).map((v) => [v.id, v]));
 }
 
+// Stock must be checked against the TOTAL the customer is asking for, not each
+// cart line on its own. Two lines naming the same product/variant each passed
+// `quantity <= availableStock` independently, so 4 + 4 was accepted against a
+// stock of 5 and the customer was charged for 8 units that cannot exist. The
+// database ceiling is per product/variant, so the request is totalled the same
+// way here. Requests are never merged for pricing — each line keeps its own
+// row — only the availability check is aggregated.
+const requestedByKey = new Map();
+for (const item of items) {
+  // Normalise the variant the same way the loop below decides "has a variant".
+  // A falsy-but-non-null `variantId` such as 0 or false would otherwise hash to a
+  // different bucket than `null` while both take the product-level stock path,
+  // splitting one request's quantity across two ceilings.
+  const key = `${item.productId ?? ''}|${item.variantId ? String(item.variantId) : ''}`;
+  const quantity = Number(item.quantity);
+  if (Number.isInteger(quantity) && quantity > 0) {
+    requestedByKey.set(key, (requestedByKey.get(key) ?? 0) + quantity);
+  }
+}
+
 for (const item of items) {
   const product = productsById.get(item.productId);
   if (!product || !product.is_active) {
@@ -259,7 +292,10 @@ for (const item of items) {
     variantSummary = `${variant.option_name}: ${variant.option_value}`;
   }
 
-  if (!Number.isInteger(item.quantity) || item.quantity < 1 || (!product.allow_preorder && item.quantity > availableStock)) {
+  const requestedQuantity = requestedByKey.get(
+    `${item.productId ?? ''}|${item.variantId ? String(item.variantId) : ''}`,
+  ) ?? 0;
+  if (!Number.isInteger(item.quantity) || item.quantity < 1 || (!product.allow_preorder && requestedQuantity > availableStock)) {
     return json({ error: `Not enough stock for ${product.name}.` }, 400);
   }
 
@@ -280,6 +316,14 @@ for (const item of items) {
     const discount = 0; // hook for future promo codes
     const total = subtotal + deliveryFee - discount;
 
+    // A total of zero or less can only come from misconfigured pricing (a large
+    // negative price_adjustment, for example). Never send that to Paystack as a
+    // negative amount, and never create an order that can never be paid.
+    if (!Number.isFinite(total) || total <= 0) {
+      console.error('Refusing to create an order with a non-positive total', { subtotal, deliveryFee, total });
+      return json({ error: 'This order could not be priced correctly. Please contact us on WhatsApp.' }, 400);
+    }
+
     // --- Create the order in 'pending_payment' state. ---
     const { data: order, error: orderErr } = await supabase
       .from('orders')
@@ -297,9 +341,9 @@ for (const item of items) {
         payment_status: 'pending',
         delivery_region: region,
         delivery_city: city,
-        delivery_area: delivery.area ?? null,
-        delivery_digital_address: delivery.digitalAddress ?? null,
-        delivery_directions: delivery.directions ?? null,
+        delivery_area: area,
+        delivery_digital_address: digitalAddress,
+        delivery_directions: directions,
         refund_policy_accepted_at: new Date().toISOString(),
         refund_policy_version: '2026-09-28',
       })
@@ -308,18 +352,33 @@ for (const item of items) {
 
     if (orderErr) throw orderErr;
 
-    await supabase.from('order_items').insert(
-      lineItems.map((li) => ({
-        order_id: order.id,
-        product_id: li.product_id,
-        variant_id: li.variant_id,
-        product_name: li.product_name,
-        variant_summary: li.variant_summary,
-        unit_price: li.unit_price,
-        quantity: li.quantity,
-        subtotal: li.subtotal,
-      }))
-    );
+    // The order lines are the packing list and the only record of what was
+    // bought. `postgrest-js` resolves with `{ error }` rather than throwing, so
+    // an unchecked insert here left a real, payable order containing nothing —
+    // it would be charged, "fulfilled" with zero stock movements, and the
+    // fulfilment email would carry an empty item list. Fail loudly and roll the
+    // order back instead; order_items cascades on delete.
+    const { data: insertedItems, error: itemsErr } = await supabase
+      .from('order_items')
+      .insert(
+        lineItems.map((li) => ({
+          order_id: order.id,
+          product_id: li.product_id,
+          variant_id: li.variant_id,
+          product_name: li.product_name,
+          variant_summary: li.variant_summary,
+          unit_price: li.unit_price,
+          quantity: li.quantity,
+          subtotal: li.subtotal,
+        })),
+      )
+      .select('id');
+
+    if (itemsErr || !insertedItems || insertedItems.length !== lineItems.length) {
+      console.error('Order line insert failed, rolling the order back:', itemsErr);
+      await supabase.from('orders').delete().eq('id', order.id);
+      return json({ error: 'Could not start payment. Please try again.' }, 502);
+    }
 
     await supabase.from('order_status_history').insert({
       order_id: order.id,
@@ -364,7 +423,15 @@ for (const item of items) {
       return json({ error: 'Could not start payment. Please try again.' }, 502);
     }
 
-    await supabase.from('payments').insert({
+    // The `payments` row is the ONLY thing that links a Paystack reference back to
+    // an order. It used to be written fire-and-forget, and postgrest-js resolves
+    // with `{ error }` instead of throwing, so any transient failure was
+    // discarded and the browser was still redirected to Paystack. The customer
+    // paid, the webhook found no row, reported "not found" as a *permanent*
+    // failure so Paystack stopped retrying, and three days later the cron job
+    // wrote off the order as never paid. Never hand out a reference we have not
+    // successfully stored.
+    const { error: paymentErr } = await supabase.from('payments').insert({
       order_id: order.id,
       reference: paystackData.data.reference,
       amount: total,
@@ -372,10 +439,20 @@ for (const item of items) {
       status: 'initialized',
     });
 
-    await supabase
+    if (paymentErr) {
+      console.error('Payment reference could not be stored, rolling the order back:', paymentErr);
+      await supabase.from('orders').delete().eq('id', order.id);
+      return json({ error: 'Could not start payment. Please try again.' }, 502);
+    }
+
+    const { error: referenceErr } = await supabase
       .from('orders')
       .update({ payment_reference: paystackData.data.reference })
       .eq('id', order.id);
+
+    if (referenceErr) {
+      console.error('Order payment_reference could not be stored:', referenceErr);
+    }
 
     if (posthogDistinctId) {
       await captureServerEvent(posthogDistinctId, 'payment_initialized', {

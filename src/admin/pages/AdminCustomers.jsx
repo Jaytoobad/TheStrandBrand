@@ -2,14 +2,29 @@ import { useEffect, useState } from 'react';
 import { fetchAllCustomers } from '../../services/admin';
 import { formatMoney } from '../../config/siteConfig';
 import PageLoader from '../../components/PageLoader';
+import LoadError from '../components/LoadError';
 
 export default function AdminCustomers() {
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
+  // This page had no error state at all, unlike every sibling admin list. A
+  // failed read left an unhandled rejection and rendered "No customers found.",
+  // telling the owner the shop had no customers when the request had simply
+  // failed. See AdminOrders.jsx:24-25 for the same trap being handled.
+  const [loadError, setLoadError] = useState(false);
 
-  useEffect(() => { fetchAllCustomers().then(setCustomers).finally(() => setLoading(false)); }, []);
+  function load() {
+    setLoadError(false);
+    fetchAllCustomers()
+      .then(setCustomers)
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false));
+  }
+
+  useEffect(load, []);
 
   if (loading) return <PageLoader />;
+  if (loadError) return <LoadError what="customers" onRetry={load} />;
 
   return (
     <div>

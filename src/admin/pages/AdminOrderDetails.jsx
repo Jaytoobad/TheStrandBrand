@@ -26,10 +26,19 @@ export default function AdminOrderDetails() {
   const [savingShipping, setSavingShipping] = useState(false);
   const [shipping, setShipping] = useState({ courier_name: '', tracking_number: '', external_tracking_url: '', estimated_delivery: '' });
   const [courierId, setCourierId] = useState('');
+  const [loadError, setLoadError] = useState(false);
+  const [notFound, setNotFound] = useState(false);
   const { showToast } = useToast();
 
   function load() {
-    fetchAdminOrderById(id).then((o) => {
+    setLoadError(false);
+    setNotFound(false);
+    // Distinguish "no such order" from "could not read it". `fetchAdminOrderById`
+    // uses .single(), which REJECTS on zero rows, so a bad id arrives here as
+    // the same error as a dropped connection — and reporting that as a network
+    // problem offers a Retry button that can never succeed.
+    fetchAdminOrderById(id)
+      .then((o) => {
       setOrder(o);
       setNewStatus(o.status);
       setShipping({
@@ -37,7 +46,18 @@ export default function AdminOrderDetails() {
         external_tracking_url: o.external_tracking_url || '', estimated_delivery: o.estimated_delivery || '',
       });
       setCourierId(findCourierByName(o.courier_name)?.id || 'other');
-    }).catch(() => setOrder(null)).finally(() => setLoading(false));
+      })
+      .catch((err) => {
+        // PostgREST reports "0 rows" for a missing id in the error message.
+        const missing = err?.code === 'PGRST116' || /0 rows/i.test(err?.message || '');
+        if (missing) {
+          setOrder(null);
+          setNotFound(true);
+        } else {
+          setLoadError(true);
+        }
+      })
+      .finally(() => setLoading(false));
   }
   useEffect(load, [id]);
 
@@ -64,8 +84,13 @@ export default function AdminOrderDetails() {
       await updateOrderShipping(id, { ...shipping, estimated_delivery: shipping.estimated_delivery || null });
       showToast('Shipping details saved');
       load();
-    } catch {
-      showToast('Could not save shipping details.', 'error');
+    } catch (err) {
+      // updateOrderShipping writes a specific message when the tracking link is
+      // not a full http(s) address. Swallowing it replaced that with a generic
+      // one, so an admin who pasted a bad link was told "Could not save
+      // shipping details", had no way to learn the URL format was the problem,
+      // and just retried the same input.
+      showToast(err?.message || 'Could not save shipping details.', 'error');
     } finally {
       setSavingShipping(false);
     }
@@ -74,6 +99,22 @@ export default function AdminOrderDetails() {
   const backLink = <Link to="/admin/orders" className="account-back-link">← Back to orders</Link>;
 
   if (loading) return <PageLoader />;
+  // Only on the INITIAL load. `load()` also runs after a successful status or
+  // shipping save, and replacing the whole page because that refresh failed
+  // would throw away the admin's form state with no retry and no way back —
+  // strictly worse than the stale-but-usable view it replaced.
+  if (loadError && !order) {
+    return (
+      <>
+        {backLink}
+        <p className="empty-state" role="alert">
+          We could not load this order. Check your connection and try again.
+        </p>
+        <button type="button" className="btn btn-outline" onClick={load}>Try again</button>
+      </>
+    );
+  }
+  if (notFound) return <>{backLink}<p className="empty-state">Order not found.</p></>;
   if (!order) return <>{backLink}<p className="empty-state">Order not found.</p></>;
 
   const history = [...(order.order_status_history || [])].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));

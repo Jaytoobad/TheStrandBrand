@@ -3,7 +3,6 @@ import { useSearchParams } from 'react-router-dom';
 import ProductCard from '../components/ProductCard';
 import { fetchCategories, fetchProducts } from '../services/products';
 import { formatCategoryName } from '../config/siteConfig';
-import { useToast } from '../context/ToastContext';
 import usePageMeta from '../hooks/usePageMeta';
 
 export default function Shop() {
@@ -12,7 +11,14 @@ export default function Shop() {
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const { showToast } = useToast();
+  // A failed fetch used to leave the previous result set on screen under the new
+  // filter's heading, so tapping a category during a failed request showed the
+  // last category's products labelled "Curly" and the customer clicked through
+  // to something unrelated. Report the failure instead of showing stale results.
+  const [loadError, setLoadError] = useState(false);
+  // Bumped by the retry button, because re-setting a param to the value it
+  // already has is a no-op and would never re-run the fetch.
+  const [reloadKey, setReloadKey] = useState(0);
 
   const categorySlug = searchParams.get('category') || '';
   const filter = searchParams.get('filter') || '';
@@ -27,6 +33,7 @@ export default function Shop() {
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError(false);
     fetchProducts({
       categorySlug: categorySlug || undefined,
       isNewArrival: filter === 'new' ? true : undefined,
@@ -35,10 +42,10 @@ export default function Shop() {
       sort,
     })
       .then((data) => { if (active) setProducts(data); })
-      .catch(() => showToast('Could not load products.', 'error'))
+      .catch(() => { if (active) setLoadError(true); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [categorySlug, filter, search, sort, showToast]);
+  }, [categorySlug, filter, search, sort, reloadKey]);
 
   const title = useMemo(() => {
     if (search) return `Results for "${search}"`;
@@ -112,6 +119,13 @@ export default function Shop() {
           {loading ? (
             <div className="product-grid">
               {Array.from({ length: 8 }).map((_, i) => <div key={i} className="skeleton product-skeleton" />)}
+            </div>
+          ) : loadError ? (
+            <div className="empty-state" role="alert">
+              <p>We could not load these products. Please check your connection and try again.</p>
+              <button className="btn btn-outline btn-sm" onClick={() => setReloadKey((n) => n + 1)}>
+                Try again
+              </button>
             </div>
           ) : products.length === 0 ? (
             <div className="empty-state">

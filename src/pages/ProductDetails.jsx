@@ -76,6 +76,23 @@ export default function ProductDetails() {
     ) || optionGroups[names[0]]?.find((v) => v.option_value === selectedOptions[names[0]]);
   }, [product, optionGroups, selectedOptions]);
 
+  // Switching to a shorter length must not leave a quantity the new length cannot
+  // supply, or the customer is only told at checkout. This has to run before the
+  // loading/not-found returns below: a hook placed after an early return is only
+  // reached on the second render, and React rejects the changed hook count.
+  const stock = !loading && product && !error
+    ? selectedVariant
+      ? selectedVariant.stock
+      : isSoldByLength(product)
+        ? totalStock(product)
+        : product.stock
+    : 0;
+  const maxQuantity = stock > 0 ? stock : 99;
+
+  useEffect(() => {
+    setQuantity((q) => Math.min(Math.max(1, q), maxQuantity));
+  }, [maxQuantity]);
+
   if (loading) return <PageLoader />;
   if (error || !product) {
     return (
@@ -97,21 +114,9 @@ export default function ProductDetails() {
   // A sold-by-length product deliberately carries no stock of its own, so before
   // a length is chosen the honest number is the total across its lengths. Reading
   // product.stock here would report every bundle as sold out and block the buy.
-  const stock = selectedVariant
-    ? selectedVariant.stock
-    : soldByLength
-      ? totalStock(product)
-      : product.stock;
   const outOfStock = stock <= 0 && !product.allow_preorder;
   // Until a length is chosen, show the cheapest one rather than a bare number.
   const showsFromPrice = soldByLength && !selectedVariant;
-  const maxQuantity = stock > 0 ? stock : 99;
-
-  // Switching to a shorter length must not leave a quantity the new length cannot
-  // supply, or the customer is only told at checkout.
-  useEffect(() => {
-    setQuantity((q) => Math.min(Math.max(1, q), maxQuantity));
-  }, [maxQuantity]);
 
   function handleAddToCart() {
     if (requiresVariant && !selectedVariant) {

@@ -32,13 +32,18 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setUser(session?.user ?? null);
+      // Cached here rather than read inside the error reporter: an error during
+      // page unload has no time to await a session lookup, and without the token
+      // the report is filed anonymously.
+      //
+      // This has to live INSIDE the callback. It used to sit in the effect body,
+      // where `session` was never declared — so it silently resolved to the
+      // global `window.session` (a SessionStorage object), `.access_token` was
+      // undefined, and the token was reset to null on every initial load,
+      // defeating the caching this line exists to provide.
+      setErrorReporterToken(session?.access_token ?? null);
       loadProfile(session?.user ?? null).finally(() => setLoading(false));
     });
-
-    // Cached here rather than read inside the error reporter: an error during
-    // page unload has no time to await a session lookup, and without the token
-    // the report is filed anonymously.
-    setErrorReporterToken(session?.access_token ?? null);
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       setErrorReporterToken(session?.access_token ?? null);

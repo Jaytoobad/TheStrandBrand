@@ -1,15 +1,29 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { signOut } from '../../services/auth';
+import { useToast } from '../../context/ToastContext';
 import { useNavigate } from 'react-router-dom';
 
 export default function AccountLayout({ children }) {
   const { profile } = useAuth();
   const navigate = useNavigate();
+  const { showToast } = useToast();
+  const [loggingOut, setLoggingOut] = useState(false);
 
+  // signOut throws when the session could not be ended (offline, token already
+  // revoked). The bare await meant the rejection was unhandled, the navigation
+  // never ran, and the customer stayed signed in on the account page with no
+  // feedback at all.
   async function handleLogout() {
-    await signOut();
-    navigate('/');
+    setLoggingOut(true);
+    try {
+      await signOut();
+      navigate('/');
+    } catch {
+      showToast('Could not sign you out. Please check your connection and try again.', 'error');
+      setLoggingOut(false);
+    }
   }
 
   const links = [
@@ -30,7 +44,9 @@ export default function AccountLayout({ children }) {
               {l.label}
             </NavLink>
           ))}
-          <button onClick={handleLogout} className="account-logout">Logout</button>
+          <button onClick={handleLogout} className="account-logout" disabled={loggingOut}>
+            {loggingOut ? 'Signing out…' : 'Logout'}
+          </button>
         </nav>
       </aside>
       <div className="account-content">{children}</div>

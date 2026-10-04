@@ -54,7 +54,13 @@ export async function verifyPayment(reference) {
     body: JSON.stringify({ reference }),
   });
   const data = await readJson(res);
-  if (!res.ok) throw new Error(data?.error || 'Could not verify payment.');
+  if (!res.ok) {
+    const err = new Error(data?.error || 'Could not verify payment.');
+    // Preserved so the confirmation page can tell our own throttle (retry)
+    // apart from a genuinely declined payment (give up).
+    err.code = data?.code;
+    throw err;
+  }
   return data;
 }
 

@@ -15,6 +15,46 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GHANA_PHONE_PATTERN = /^0\d{9}$/;
 const DIGITAL_ADDRESS_PATTERN = /^[A-Za-z]{2}-\d{3,4}-\d{3,4}$/;
 
+// The pending Paystack hand-off, persisted because the basket is already empty
+// once payment starts. Without this, any re-navigation (the browser Back button
+// after tapping through, or a remount) lost `handoff`, the empty-cart redirect
+// fired, and the customer was sent to read "Your cart is empty" while a live
+// unpaid order sat in the database — the exact failure the panel exists to
+// prevent. Storage can be blocked, so every access is guarded and the panel
+// simply falls back to the in-memory value.
+//
+// A stored hand-off also has to expire. Abandoning a Paystack redirect and
+// coming back days later must not pin the checkout page to an order that the
+// 3-day expiry job has since released. `OrderConfirmation.clearPendingCheckout`
+// clears this on the happy path; this is the backstop for every other route.
+const HANDOFF_KEY = 'tsb_pending_handoff';
+const HANDOFF_TTL_MS = 30 * 60 * 1000;
+
+function readStoredHandoff() {
+  try {
+    const raw = sessionStorage.getItem(HANDOFF_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.url !== 'string' || !parsed.url || !parsed.orderNumber) return null;
+    if (!Number.isFinite(parsed.storedAt) || Date.now() - parsed.storedAt > HANDOFF_TTL_MS) {
+      sessionStorage.removeItem(HANDOFF_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function storeHandoff(value) {
+  try {
+    if (value) sessionStorage.setItem(HANDOFF_KEY, JSON.stringify(value));
+    else sessionStorage.removeItem(HANDOFF_KEY);
+  } catch {
+    // Storage unavailable — the in-memory state still drives this page.
+  }
+}
+
 export default function Checkout() {
   usePageMeta('Checkout', 'Complete your purchase and get your order delivered.');
   const { items, subtotal, clearCart } = useCart();
@@ -24,7 +64,7 @@ export default function Checkout() {
   const { rates, feeByRegion, refresh: refreshRates } = useDeliveryRates();
   const [submitting, setSubmitting] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
-  const [handoff, setHandoff] = useState(null);
+  const [handoff, setHandoff] = useState(readStoredHandoff);
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [errors, setErrors] = useState({});
   const [form, setForm] = useState({
@@ -53,7 +93,48 @@ export default function Checkout() {
     }));
   }, [user, profile]);
 
-  if (items.length === 0) return <Navigate to="/cart" replace />;
+  // Once payment has started the basket is emptied on purpose (see handleSubmit),
+// so the empty-cart redirect below must not fire first — otherwise the
+// tap-to-pay fallback panel is unreachable in exactly the situation it exists
+// for, and the customer is sent to read "Your cart is empty" while a live
+// unpaid order sits in the database.
+if (items.length === 0 && !handoff) return <Navigate to="/cart" replace />;
+
+  // Shown only when the browser refused to leave for Paystack: a scripted
+  // top-level navigation is dropped by mobile Safari and by in-app WebViews
+  // opened from WhatsApp, and in-app browsers hide the address bar so a
+  // redirect that does land looks like nothing happened. The order already
+  // exists at this point, so the customer gets a real link to tap rather than
+  // being left wondering — and no way to submit the form a second time, which
+  // would create a duplicate order.
+  if (handoff) {
+    return (
+      <div className="container section">
+        <div className="checkout-handoff" role="alert">
+          <p className="checkout-handoff-title">
+            Your order <strong>{handoff.orderNumber}</strong> is reserved and waiting for payment.
+          </p>
+          <p>Tap below to continue to Paystack and pay {formatMoney(handoff.amount)}.</p>
+          <a className="btn btn-primary btn-block" href={handoff.url} rel="noopener noreferrer">
+            Continue to Paystack
+          </a>
+          <p className="form-hint">
+            Pay within the next few minutes. If payment is not completed the order is released
+            automatically — you can start a new one at any time.
+          </p>
+          {/* Never leave the customer stranded on this panel. If they have
+              decided not to pay, they must be able to get back to shopping. */}
+          <button
+            type="button"
+            className="btn btn-outline btn-block"
+            onClick={() => { storeHandoff(null); setHandoff(null); }}
+          >
+            Start a new order instead
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // null until the customer picks a region
   const deliveryFee = form.region ? feeByRegion[form.region] ?? null : null;
@@ -176,7 +257,9 @@ export default function Checkout() {
       // so a redirect that does land looks like nothing happened. If the page
       // is still mounted a moment later, the fallback below hands the customer
       // a real link to tap instead of stranding them here.
-      setHandoff({ url: result.authorizationUrl, orderNumber: result.orderNumber });
+      const pending = { url: result.authorizationUrl, orderNumber: result.orderNumber, amount: total, storedAt: Date.now() };
+      storeHandoff(pending);
+      setHandoff(pending);
       window.location.assign(result.authorizationUrl);
     } catch (err) {
       if (canCapturePostHog()) {
@@ -299,25 +382,6 @@ export default function Checkout() {
         <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
           {redirecting ? 'Redirecting you to Paystack…' : submitting ? 'Starting payment…' : deliveryFee != null ? `Pay ${formatMoney(total)} with Paystack` : 'Pay with Paystack'}
         </button>
-
-        {/* Only ever seen if the browser refused to leave this page. The order
-            is already created, so the customer must be given a way onward
-            rather than left wondering why nothing happens. */}
-        {handoff && (
-          <div className="checkout-handoff" role="alert">
-            <p className="checkout-handoff-title">
-              Your order <strong>{handoff.orderNumber}</strong> is reserved and waiting for payment.
-            </p>
-            <p>Tap below to continue to Paystack and pay {formatMoney(total)}.</p>
-            <a className="btn btn-primary btn-block" href={handoff.url} rel="noopener noreferrer">
-              Continue to Paystack
-            </a>
-            <p className="form-hint">
-              Pay within the next few minutes. If payment is not completed the order is released
-              automatically — you can start a new one at any time.
-            </p>
-          </div>
-        )}
       </form>
 
       <aside className="cart-summary card">

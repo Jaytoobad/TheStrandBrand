@@ -43,6 +43,19 @@ Deno.serve(async (req) => {
     // `retryable` is an internal signal for the webhook; the browser is told
     // only what OrderConfirmation renders.
     if (result.error) {
+      // A Mobile Money authorization the customer has not approved yet comes
+      // back from Paystack as 'ongoing', not as a failure. That is by far the
+      // most common payment method here, and returning 400 for it made the
+      // confirmation page render "We couldn't confirm this payment" over body
+      // text saying the opposite. 202 asks the page to keep waiting and poll
+      // instead of telling the customer their money did not arrive.
+      if (result.retryable) {
+        return json({
+          error: result.error,
+          pending: true,
+          orderId: result.orderId ?? null,
+        }, 202);
+      }
       return json({ error: result.error }, 400);
     }
     return json({

@@ -42,6 +42,14 @@ export default function AdminProductForm() {
   const [images, setImages] = useState([]); // [{ url, is_primary, sort_order }]
   const [variants, setVariants] = useState([]); // [{ option_name, option_value, price, price_adjustment, stock }]
   const [uploading, setUploading] = useState(false);
+  // A failed load must never look like "this product has no images and no
+  // lengths". Saving that state would delete every product_images and
+  // product_variants row (both save helpers treat an empty list as "delete
+  // them all"), orphaning the stored files and nulling variant ids on past
+  // orders. So the form refuses to render until the product has loaded.
+  const [loadError, setLoadError] = useState(false);
+  const [loaded, setLoaded] = useState(!isEdit);
+  const [categoriesError, setCategoriesError] = useState(false);
 
   // Categories flagged sold_by_inches get per-length pricing and stock instead of
   // a single price. The flag lives on the category so it cannot be lost by a rename.
@@ -116,54 +124,130 @@ export default function AdminProductForm() {
   );
 
   useEffect(() => {
-    fetchAllCategories().then(setCategories);
+    // Guarded so a slow response for the product we are navigating AWAY from
+    // cannot land on top of the next one. Without it, /admin/products/A ->
+    // /admin/products/B could populate B's form with A's images and lengths,
+    // and the next save would write them onto B.
+    let active = true;
+    setLoadError(false);
+    setCategoriesError(false);
+    setLoaded(!isEdit);
+    // A failed category read leaves an empty dropdown, and saving then writes
+    // `category_id: null` — silently un-categorising the product. Tracked
+    // separately from the product load so one does not mask the other.
+    fetchAllCategories()
+      .then((rows) => { if (active) setCategories(rows); })
+      .catch(() => { if (active) setCategoriesError(true); });
     if (isEdit) {
-      fetchProductForEdit(id).then((p) => {
-        setForm({
-          name: p.name, description: p.description || '', category_id: p.category_id || '',
-          price: p.price, sale_price: p.sale_price || '', stock: p.stock,
-          allow_preorder: p.allow_preorder ?? true,
-          is_new_arrival: p.is_new_arrival, is_featured: p.is_featured, is_active: p.is_active,
-        });
-        setImages(p.product_images.map((im) => ({ url: im.url, is_primary: im.is_primary, sort_order: im.sort_order })));
-        setVariants(
-          p.product_variants.map((v) => ({
-            id: v.id,
-            inches: v.option_name === 'Length' ? formatInches(v.option_value) : v.option_value,
-            option_name: v.option_name,
-            option_value: v.option_value,
-            price: v.price == null ? '' : Number(v.price),
-            price_adjustment: v.price_adjustment,
-            stock: v.stock,
-          })),
-        );
-      }).finally(() => setLoading(false));
+      setLoading(true);
+      fetchProductForEdit(id)
+        .then((p) => {
+          if (!active) return;
+          setForm({
+            name: p.name, description: p.description || '', category_id: p.category_id || '',
+            price: p.price, sale_price: p.sale_price || '', stock: p.stock,
+            allow_preorder: p.allow_preorder ?? true,
+            is_new_arrival: p.is_new_arrival, is_featured: p.is_featured, is_active: p.is_active,
+          });
+          setImages(p.product_images.map((im) => ({ url: im.url, is_primary: im.is_primary, sort_order: im.sort_order })));
+          setVariants(
+            p.product_variants.map((v) => ({
+              id: v.id,
+              inches: v.option_name === 'Length' ? formatInches(v.option_value) : v.option_value,
+              option_name: v.option_name,
+              option_value: v.option_value,
+              price: v.price == null ? '' : Number(v.price),
+              price_adjustment: v.price_adjustment,
+              stock: v.stock,
+            })),
+          );
+          setLoaded(true);
+        })
+        // A rejected fetch skips the setState calls above. Without this the
+        // form rendered blank and looked exactly like a real product, so the
+        // next save wiped its images and lengths.
+        .catch(() => { if (active) setLoadError(true); })
+        .finally(() => { if (active) setLoading(false); });
     }
+    return () => { active = false; };
   }, [id, isEdit]);
+
+  // Editing is only safe once the real product is in state. New products have
+  // nothing to lose, so they are always editable.
+  if (isEdit && !loaded) {
+    if (loading) return <PageLoader />;
+    return (
+      <div className="container section">
+        <div className="empty-state">
+          <p>
+            {loadError
+              ? 'We could not load this product, so the form is locked to protect its images and lengths. Nothing has been changed.'
+              : 'This product could not be opened.'}
+          </p>
+          {loadError && (
+            <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+              Try again
+            </button>
+          )}
+          <Link to="/admin/products" className="btn btn-outline">Back to Products</Link>
+        </div>
+      </div>
+    );
+  }
+
+  // The category list is what decides whether this product is sold by length, so
+  // an empty dropdown is not a cosmetic problem: saving would store a null
+  // category and the product would drop out of every category page and the shop
+  // grid. Refuse to edit until the list is back.
+  if (categoriesError) {
+    return (
+      <div className="container section">
+        <div className="empty-state">
+          <p>
+            The category list could not be loaded, so this form is locked to avoid saving a
+            product with no category. Nothing has been changed.
+          </p>
+          <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+            Try again
+          </button>
+          <Link to="/admin/products" className="btn btn-outline">Back to Products</Link>
+        </div>
+      </div>
+    );
+  }
 
   function updateField(field, value) { setForm((f) => ({ ...f, [field]: value })); }
 
   async function handleImageUpload(e) {
-    const files = Array.from(e.target.files || []);
+    const input = e.target;
+    const files = Array.from(input.files || []);
     if (!files.length) return;
     setUploading(true);
     try {
       const tempId = id || 'temp-' + Date.now(); // product_images storage path can use a temp folder before first save
-      const uploaded = [];
+      // Merge each upload as it succeeds. Collecting them up front and merging at
+      // the end threw away the ones that already worked whenever a later file
+      // failed to compress, leaving orphaned files in storage with nothing in
+      // the form.
       for (const file of files) {
         if (!file.type.startsWith('image/')) { showToast(`${file.name} is not an image.`, 'error'); continue; }
         if (file.size > 15 * 1024 * 1024) { showToast(`${file.name} is larger than 15MB.`, 'error'); continue; }
-        const compressed = await compressImage(file); const url = await uploadProductImage(compressed, tempId);
-        uploaded.push(url);
+        try {
+          const compressed = await compressImage(file);
+          const url = await uploadProductImage(compressed, tempId);
+          setImages((prev) => [
+            ...prev,
+            { url, is_primary: prev.length === 0, sort_order: prev.length },
+          ]);
+        } catch {
+          showToast(`${file.name} could not be uploaded.`, 'error');
+        }
       }
-      setImages((prev) => [
-        ...prev,
-        ...uploaded.map((url, i) => ({ url, is_primary: prev.length === 0 && i === 0, sort_order: prev.length + i })),
-      ]);
-    } catch {
-      showToast('Image upload failed.', 'error');
     } finally {
       setUploading(false);
+      // Reset so re-picking the same file fires `change` again. Without this,
+      // re-selecting a photo the merchant just removed did nothing at all.
+      input.value = '';
     }
   }
 

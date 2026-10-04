@@ -35,10 +35,24 @@ export default function Cart() {
               <span className="cart-item-price">{formatMoney(item.unitPrice)}</span>
             </div>
             <div className="quantity-selector">
-              <button onClick={() => updateQuantity(item.key, item.quantity - 1)} aria-label="Decrease quantity">−</button>
+              <button
+                onClick={() => updateQuantity(item.key, item.quantity - 1)}
+                disabled={item.quantity <= 1}
+                aria-label="Decrease quantity"
+              >−</button>
               <span>{item.quantity}</span>
-              <button onClick={() => updateQuantity(item.key, item.quantity + 1)} aria-label="Increase quantity">+</button>
+              {/* CartContext caps the quantity to the stock on hand, so without
+                  this the "+" button became a silent dead control at the limit
+                  with nothing to explain why it stopped. */}
+              <button
+                onClick={() => updateQuantity(item.key, item.quantity + 1)}
+                disabled={Number.isFinite(item.ceiling) && item.ceiling > 0 && item.quantity >= item.ceiling}
+                aria-label="Increase quantity"
+              >+</button>
             </div>
+            {Number.isFinite(item.ceiling) && item.ceiling > 0 && item.ceiling <= 5 && (
+              <span className="cart-item-stock">Only {item.ceiling} left</span>
+            )}
             <span className="cart-item-subtotal">{formatMoney(item.unitPrice * item.quantity)}</span>
             <button className="cart-item-remove" onClick={() => removeItem(item.key)} aria-label="Remove item">×</button>
           </div>

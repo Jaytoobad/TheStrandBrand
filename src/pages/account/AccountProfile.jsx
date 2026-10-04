@@ -33,11 +33,11 @@ export default function AccountProfile() {
       <h1>Profile</h1>
       <form className="profile-form" onSubmit={handleSubmit}>
         <div className="form-row">
-          <div className="form-group"><label>First Name</label><input value={form.first_name} onChange={(e) => setForm((f) => ({ ...f, first_name: e.target.value }))} /></div>
-          <div className="form-group"><label>Last Name</label><input value={form.last_name} onChange={(e) => setForm((f) => ({ ...f, last_name: e.target.value }))} /></div>
+          <div className="form-group"><label htmlFor="profile-first-name">First Name</label><input id="profile-first-name" value={form.first_name} onChange={(e) => setForm((f) => ({ ...f, first_name: e.target.value }))} /></div>
+          <div className="form-group"><label htmlFor="profile-last-name">Last Name</label><input id="profile-last-name" value={form.last_name} onChange={(e) => setForm((f) => ({ ...f, last_name: e.target.value }))} /></div>
         </div>
-        <div className="form-group"><label>Email</label><input value={profile?.email || ''} disabled /></div>
-        <div className="form-group"><label>Phone</label><input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} /></div>
+        <div className="form-group"><label htmlFor="profile-email">Email</label><input id="profile-email" value={profile?.email || ''} disabled /></div>
+        <div className="form-group"><label htmlFor="profile-phone">Phone</label><input id="profile-phone" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} /></div>
         <button className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</button>
       </form>
     </AccountLayout>

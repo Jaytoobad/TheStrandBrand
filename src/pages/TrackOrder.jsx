@@ -74,13 +74,16 @@ export default function TrackOrder() {
       <DeliveryEstimate compact />
 
       <form className="track-form" onSubmit={handleSearch}>
-        <div className="form-group">
-          <label>Order Number</label>
-          <input required value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} placeholder="TSB-20260919-001" />
+        {/* htmlFor/id, because a bare <label> beside an <input> associates with
+          nothing — this is the primary path for a guest with no account, and a
+          screen reader announced both fields as unlabelled edit boxes. */}
+      <div className="form-group">
+          <label htmlFor="track-order-number">Order Number</label>
+          <input id="track-order-number" required value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} placeholder="TSB-20260919-001" />
         </div>
         <div className="form-group">
-          <label>Email or Phone</label>
-          <input required value={contact} onChange={(e) => setContact(e.target.value)} placeholder="you@example.com" />
+          <label htmlFor="track-order-contact">Email or Phone</label>
+          <input id="track-order-contact" required value={contact} onChange={(e) => setContact(e.target.value)} placeholder="you@example.com" />
         </div>
         <button type="submit" className="btn btn-primary btn-block" disabled={status === 'loading'}>
           {status === 'loading' ? 'Searching…' : 'Track Order'}

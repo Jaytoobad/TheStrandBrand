@@ -45,10 +45,25 @@ export function unitPriceFor(product, variant) {
   return base + Number(variant?.price_adjustment || 0);
 }
 
+// The lengths a customer can actually buy right now, cheapest first. A
+// sold-by-length product whose cheapest length is sold out must not advertise
+// that price: the grid showed "From GH₵300" and a "GH₵300 – GH₵900" range, the
+// card was not even flagged out of stock, and the customer only discovered the
+// only buyable length was GH₵900 after clicking through.
+//
+// A made-to-order product is exempt — every length is orderable regardless of
+// its stock number, which is exactly how the product page and the server treat
+// it — so there the full priced set is used.
+export function buyableVariants(product) {
+  const priced = pricedVariants(product);
+  if (product?.allow_preorder) return priced;
+  const inStock = priced.filter((v) => Number(v.stock) > 0);
+  return inStock.length ? inStock : priced;
+}
+
 // The cheapest length a customer can actually buy, used for "from" prices.
 export function cheapestAvailableVariant(product) {
-  const candidates = pricedVariants(product).filter((v) => Number(v.stock) > 0);
-  return candidates[0] || pricedVariants(product)[0] || null;
+  return buyableVariants(product)[0] || null;
 }
 
 // The lowest price across the product: its cheapest length for a sold-by-length
@@ -59,7 +74,7 @@ export function cheapestAvailableVariant(product) {
 // another, so "Low to High" put a product somewhere its own price contradicted.
 export function displayPrice(product) {
   if (isSoldByLength(product)) {
-    const cheapest = pricedVariants(product)[0];
+    const cheapest = cheapestAvailableVariant(product);
     if (cheapest) return variantPrice(cheapest);
   }
   const base = Number(product?.price ?? 0);
@@ -91,7 +106,7 @@ export function totalStock(product) {
 // a range from a number to itself reads like a mistake.
 export function priceRange(product) {
   if (!isSoldByLength(product)) return null;
-  const prices = pricedVariants(product).map(variantPrice);
+  const prices = buyableVariants(product).map(variantPrice);
   if (prices.length < 2) return null;
   return { min: Math.min(...prices), max: Math.max(...prices) };
 }

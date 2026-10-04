@@ -55,7 +55,7 @@ export async function verifyAndFulfil(reference: string) {
     const finalFailure = ['failed', 'abandoned', 'reversed'].includes(verifyData.data?.status);
     if (finalFailure) {
       await supabase.from('payments').update({ status: 'failed', paystack_raw: verifyData }).eq('reference', reference);
-      await supabase.from('orders').update({ payment_status: 'failed' }).eq('id', payment.order_id).neq('payment_status', 'paid');
+      await supabase.from('orders').update({ payment_status: 'failed' }).eq('id', payment.order_id).not('payment_status', 'in', '(paid,refunded)');
     }
     if (posthogDistinctId) {
       await captureServerEvent(posthogDistinctId, 'payment_failed', {
@@ -99,16 +99,55 @@ export async function verifyAndFulfil(reference: string) {
     .update({ status: 'success', channel: verifyData.data.channel, paystack_raw: verifyData })
     .eq('reference', reference);
 
+  // A settled order must never be reopened by a late callback. `expired` is
+  // deliberately still allowed through: a Mobile Money approval can genuinely
+  // land after the 3-day cron sweep, and taking the money is better than
+  // stranding it. `cancelled` (the merchant deliberately cancelled it) and
+  // `refunded` must not be, or a late approval silently resurrects a cancelled
+  // order as paid, moves stock again and sends a second confirmation SMS.
   const { data: paidOrder, error: orderUpdateError } = await supabase
     .from('orders')
     .update({ payment_status: 'paid', status: 'paid' })
     .eq('id', payment.order_id)
     .neq('payment_status', 'paid')
+    .neq('payment_status', 'refunded')
+    .not('status', 'in', '(cancelled,refunded)')
     .select()
     .maybeSingle();
 
   if (orderUpdateError) throw orderUpdateError;
   if (!paidOrder) {
+    // Either already processed, or deliberately closed by the merchant. Report
+    // which, because "already processed" is a success and "cancelled" is not.
+    const { data: current } = await supabase
+      .from('orders')
+      .select('order_number, status, payment_status')
+      .eq('id', payment.order_id)
+      .maybeSingle();
+    const wasCancelled = current && current.payment_status !== 'paid' &&
+      (current.status === 'cancelled' || current.status === 'refunded' || current.payment_status === 'refunded');
+    if (wasCancelled) {
+      console.error('Payment succeeded for a closed order, not reopening it', {
+        orderId: payment.order_id,
+        reference,
+        orderStatus: current?.status,
+        paymentStatus: current?.payment_status,
+      });
+      // Money has been captured against an order the merchant deliberately
+      // closed. Leave a note on the order itself — a console line in an
+      // ephemeral edge-function log is the only other trace, and the merchant
+      // needs to see this on the order to arrange the refund.
+      await supabase.from('order_status_history').insert({
+        order_id: payment.order_id,
+        status: current?.status ?? 'cancelled',
+        note: 'Payment received for an order that was already closed. Not fulfilled — arrange a refund.',
+      });
+      return {
+        error: 'This order was cancelled. Please contact us on WhatsApp so we can arrange your refund.',
+        retryable: false,
+        orderId: payment.order_id,
+      };
+    }
     return { orderId: payment.order_id, orderNumber: payment.orders.order_number, status: 'paid', alreadyProcessed: true };
   }
 
@@ -127,14 +166,31 @@ export async function verifyAndFulfil(reference: string) {
 
   for (const item of items ?? []) {
     if (item.products?.allow_preorder || !item.product_id) continue;
-    try {
-      await supabase.rpc('decrement_stock', {
-        p_product_id: item.product_id,
-        p_variant_id: item.variant_id,
-        p_qty: item.quantity,
+    // `rpc` resolves with `{ error }` rather than throwing, so the try/catch
+    // that used to wrap this could never fire and a failed decrement was
+    // discarded entirely. `decrement_stock` raises on insufficient stock, which
+    // is exactly what happens when two customers pay for the last few units: the
+    // order stayed `paid` and the customer was told it was confirmed, but stock
+    // never moved and nothing anywhere recorded the discrepancy. Log it, and
+    // leave a trace on the order the merchant can actually see.
+    const { error: stockErr } = await supabase.rpc('decrement_stock', {
+      p_product_id: item.product_id,
+      p_variant_id: item.variant_id,
+      p_qty: item.quantity,
+    });
+    if (stockErr) {
+      console.error('Stock decrement failed (order still stands, review manually):', {
+        orderId: payment.order_id,
+        productId: item.product_id,
+        variantId: item.variant_id,
+        quantity: item.quantity,
+        detail: stockErr.message,
       });
-    } catch (e) {
-      console.error('Stock decrement issue (order still stands, review manually):', e);
+      await supabase.from('order_status_history').insert({
+        order_id: payment.order_id,
+        status: 'paid',
+        note: `Stock could not be decremented for ${item.product_name}${item.variant_summary ? ` (${item.variant_summary})` : ''} — adjust manually.`,
+      });
     }
   }
 

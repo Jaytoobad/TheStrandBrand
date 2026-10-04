@@ -28,6 +28,7 @@ export default function AdminCategories() {
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(null);
   const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [brokenUrl, setBrokenUrl] = useState(null);
   const { showToast } = useToast();
 
@@ -59,6 +60,14 @@ export default function AdminCategories() {
   async function handleSave(e) {
     e.preventDefault();
     if (imageBroken) { showToast('The image link does not load. Fix it, upload an image, or clear the field.', 'error'); return; }
+    // Without an in-flight guard two rapid submits both reached the insert
+    // branch: the first succeeded, the second hit the unique constraint on
+    // categories.slug, and the admin saw "Category saved" and "Could not save
+    // category. The name may already be in use." at the same time for one
+    // category. Set the flag before the first await, like the product and order
+    // forms do.
+    if (saving) return;
+    setSaving(true);
     try {
       await saveCategory({ ...editing, sold_by_inches: Boolean(editing.sold_by_inches), image_url: imageUrl || null, slug: slugify(editing.name) }, editing.id);
       showToast('Category saved');
@@ -66,6 +75,8 @@ export default function AdminCategories() {
       load();
     } catch {
       showToast('Could not save category. The name may already be in use.', 'error');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -170,7 +181,9 @@ export default function AdminCategories() {
           </p>
           <div style={{ display: 'flex', gap: 10 }}>
             <button type="button" className="btn btn-outline" onClick={() => setEditing(null)}>Cancel</button>
-            <button type="submit" className="btn btn-primary" disabled={uploading}>Save</button>
+            <button type="submit" className="btn btn-primary" disabled={uploading || saving}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
           </div>
         </form>
       )}

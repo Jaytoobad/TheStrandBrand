@@ -15,16 +15,35 @@ async function logActivity(action, details = {}) {
 
 // --- Dashboard ---
 export async function fetchDashboardStats() {
-  const [{ count: totalOrders }, { count: pendingOrders }, { count: deliveredOrders }, { count: totalCustomers }, { count: totalProducts }, paidOrders] =
-    await Promise.all([
-      supabase.from('orders').select('*', { count: 'exact', head: true }),
-      // Paid orders the team still has to make and send out (unpaid checkouts are not counted).
-      supabase.from('orders').select('*', { count: 'exact', head: true }).in('status', ['paid', 'processing', 'packaged']),
-      supabase.from('orders').select('*', { count: 'exact', head: true }).eq('status', 'delivered'),
-      supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'customer'),
-      supabase.from('products').select('*', { count: 'exact', head: true }),
-      supabase.from('orders').select('total, created_at').eq('payment_status', 'paid'),
-    ]);
+  // Every count and row here is inspected for an error. This used to destructure
+  // `data` only, so a permission or network failure resolved *successfully* with
+  // every count undefined and totalSales coerced to 0 — the dashboard rendered
+  // "GH₵0.00" and blank stat cards as if the shop had made no sales, and each
+  // caller's `.catch(() => setStats(null))` was unreachable dead code.
+  const [
+    totalOrdersRes, pendingOrdersRes, deliveredOrdersRes, totalCustomersRes,
+    totalProductsRes, paidOrders,
+  ] = await Promise.all([
+    supabase.from('orders').select('*', { count: 'exact', head: true }),
+    // Paid orders the team still has to make and send out (unpaid checkouts are not counted).
+    supabase.from('orders').select('*', { count: 'exact', head: true }).in('status', ['paid', 'processing', 'packaged']),
+    supabase.from('orders').select('*', { count: 'exact', head: true }).eq('status', 'delivered'),
+    supabase.from('profiles').select('*', { count: 'exact', head: true }).eq('role', 'customer'),
+    supabase.from('products').select('*', { count: 'exact', head: true }),
+    supabase.from('orders').select('total, created_at').eq('payment_status', 'paid'),
+  ]);
+
+  const failed = [
+    totalOrdersRes.error, pendingOrdersRes.error, deliveredOrdersRes.error,
+    totalCustomersRes.error, totalProductsRes.error, paidOrders.error,
+  ].find(Boolean);
+  if (failed) throw failed;
+
+  const totalOrders = totalOrdersRes.count;
+  const pendingOrders = pendingOrdersRes.count;
+  const deliveredOrders = deliveredOrdersRes.count;
+  const totalCustomers = totalCustomersRes.count;
+  const totalProducts = totalProductsRes.count;
 
   const totalSales = paidOrders.data?.reduce((sum, o) => sum + Number(o.total), 0) || 0;
   const today = new Date().toISOString().slice(0, 10);
@@ -34,10 +53,11 @@ export async function fetchDashboardStats() {
   // Made-to-order products don't use stock, so they never count as low stock.
   // A sold-by-length product stores no stock of its own either — its lengths do —
   // so counting it would list every bundle as low regardless of what is in stock.
-  const { data: lowStockRows } = await supabase
+  const { data: lowStockRows, error: lowStockErr } = await supabase
     .from('products')
     .select('id, stock, categories(sold_by_inches)')
     .lte('stock', 5).eq('allow_preorder', false).eq('is_active', true);
+  if (lowStockErr) throw lowStockErr;
   const lowStockCount = (lowStockRows || []).filter((p) => !isSoldByLength(p)).length;
 
   return {
@@ -322,14 +342,21 @@ export async function deleteReview(id) {
 
 // --- Inventory ---
 export async function fetchInventory() {
-  const [{ data: products }, { data: variants }] = await Promise.all([
+  // The errors were destructured away and discarded, so this never rejected.
+  // AdminInventory's `.catch(() => setLoadError(true))` and its <LoadError>
+  // were unreachable, and a failed read rendered an empty inventory telling the
+  // owner the shop had no variants — on the one screen that manages per-length
+  // stock.
+  const [productsRes, variantsRes] = await Promise.all([
     // categories(sold_by_inches) is needed because a sold-by-length product keeps
     // no stock of its own: the real count lives on its lengths, so the product
     // row would otherwise read as permanently out of stock.
     supabase.from('products').select('id, name, stock, is_active, allow_preorder, categories(sold_by_inches)').order('name'),
     supabase.from('product_variants').select('id, product_id, option_name, option_value, price, stock, sort_order, products(name)').order('sort_order'),
   ]);
-  return { products: products || [], variants: variants || [] };
+  const failed = [productsRes.error, variantsRes.error].find(Boolean);
+  if (failed) throw failed;
+  return { products: productsRes.data || [], variants: variantsRes.data || [] };
 }
 
 export async function updateProductStock(id, stock) {
