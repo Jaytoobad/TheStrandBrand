@@ -2,8 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Icons. /favicon.ico must exist: browsers request that path by default when
+         someone types the site address or uses a bookmark, and with no file there
+         the SPA rewrite answered it with index.html as text/html, which no browser
+         can render as an icon. The SVG is what modern browsers actually use, so it
+         carries the real mark (see scripts/make-app-icons.mjs). -->
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/png" sizes="256x256" href="/favicon.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
