@@ -17,7 +17,7 @@
 	],
 	"rewrites": [
 		{
-			"source": "/((?!assets/|favicon\\.|apple-touch-icon|site\\.webmanifest|robots\\.txt|sitemap\\.xml).*)",
+			"source": "/((?!assets/|icons/|favicon\\.|apple-touch-icon|site\\.webmanifest|robots\\.txt|sitemap\\.xml).*)",
 			"destination": "/index.html"
 		}
 	]
