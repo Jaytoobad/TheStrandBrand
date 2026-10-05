@@ -93,9 +93,19 @@ export async function fetchAllProducts() {
 }
 
 export async function fetchProductForEdit(id) {
-  const { data, error } = await supabase.from('products').select('*, categories(name, sold_by_inches), product_images(*), product_variants(*)').order('sort_order').eq('id', id).single();
+  // No `.order()` here: sort_order belongs to product_variants, not products, and
+  // asking PostgREST to order the products table by a column it does not have
+  // answers 400 "column products.sort_order does not exist". That rejected every
+  // attempt to open a product for editing. The variants are sorted below instead,
+  // where the ordering can actually be applied.
+  const { data, error } = await supabase.from('products').select('*, categories(name, sold_by_inches), product_images(*), product_variants(*)').eq('id', id).single();
   if (error) throw error;
-  return data;
+  return {
+    ...data,
+    product_variants: [...(data.product_variants || [])].sort(
+      (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0),
+    ),
+  };
 }
 
 export async function saveProduct(product, id) {

@@ -52,7 +52,10 @@ const [form, setForm] = useState({
   // product_variants row (both save helpers treat an empty list as "delete
   // them all"), orphaning the stored files and nulling variant ids on past
   // orders. So the form refuses to render until the product has loaded.
-  const [loadError, setLoadError] = useState(false);
+  // The reason is kept, not just the fact of failure: "we could not load this"
+  // on its own sent the owner looking for a network problem that was never the
+  // cause, while the real answer was in the error this used to discard.
+  const [loadError, setLoadError] = useState('');
   const [loaded, setLoaded] = useState(!isEdit);
   const [categoriesError, setCategoriesError] = useState(false);
 
@@ -134,7 +137,7 @@ const [form, setForm] = useState({
     // /admin/products/B could populate B's form with A's images and lengths,
     // and the next save would write them onto B.
     let active = true;
-    setLoadError(false);
+    setLoadError('');
     setCategoriesError(false);
     setLoaded(!isEdit);
     // A failed category read leaves an empty dropdown, and saving then writes
@@ -171,7 +174,7 @@ const [form, setForm] = useState({
         // A rejected fetch skips the setState calls above. Without this the
         // form rendered blank and looked exactly like a real product, so the
         // next save wiped its images and lengths.
-        .catch(() => { if (active) setLoadError(true); })
+        .catch((err) => { if (active) setLoadError(err?.message || 'Unknown error.'); })
         .finally(() => { if (active) setLoading(false); });
     }
     return () => { active = false; };
@@ -189,6 +192,7 @@ const [form, setForm] = useState({
               ? 'We could not load this product, so the form is locked to protect its images and lengths. Nothing has been changed.'
               : 'This product could not be opened.'}
           </p>
+          {loadError && <p className="form-hint">Reason reported by the database: {loadError}</p>}
           {loadError && (
             <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
               Try again
