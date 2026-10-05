@@ -217,16 +217,19 @@ These are **server-side only** — never put them in `.env` or any frontend file
 supabase secrets set PAYSTACK_SECRET_KEY=sk_test_xxxxxxxxxxxx
 supabase secrets set RESEND_API_KEY=re_xxxxxxxxxxxx
 supabase secrets set ORDER_NOTIFICATION_FROM_EMAIL="TheStrandBrand <orders@your-verified-domain.example>"
-supabase secrets set TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-supabase secrets set TWILIO_AUTH_TOKEN=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-supabase secrets set TWILIO_FROM_NUMBER=+15005550006
+supabase secrets set ARKESEL_API_KEY=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+supabase secrets set ARKESEL_SENDER_ID=TheStrand
 supabase secrets set PUBLIC_SITE_URL=https://thestrandbrand.com
 ```
 
 Verify the sender domain and sender address in Resend before testing email.
-Twilio must have SMS enabled for the account and a sender number approved for
-delivery to Ghana. Replace all example values above with real credentials; set
-secrets directly in the terminal and never send them through chat.
+Arkesel needs an approved sender ID before it will send under a brand name: it
+is an operator-level approval requested from inside the Arkesel account, it takes
+a few business days, and the name is limited to **11 characters** — so
+`TheStrandBrand` (14) cannot be used and something like `TheStrand` or
+`StrandBrand` has to be chosen instead. Replace all example values above with real
+credentials; set secrets directly in the terminal and never send them through
+chat.
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are provided automatically to
 Edge Functions by Supabase — you don't need to set these yourself.
@@ -479,12 +482,12 @@ and deployment requirements are listed below.
 - Frontend (`.env`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
    `VITE_PAYSTACK_PUBLIC_KEY`, `VITE_PUBLIC_SITE_URL`
 - Edge Function secrets: `PAYSTACK_SECRET_KEY`, `RESEND_API_KEY`,
-   `ORDER_NOTIFICATION_FROM_EMAIL`, `TWILIO_ACCOUNT_SID`,
-   `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `PUBLIC_SITE_URL`
+  `ORDER_NOTIFICATION_FROM_EMAIL`, `ARKESEL_API_KEY`, `ARKESEL_SENDER_ID`,
+  `PUBLIC_SITE_URL`
 
 ### Manual Setup Steps Remaining
 1. In Paystack, verify the business account and confirm the live webhook URL. A production payment succeeded on 30 September 2026, but the webhook dashboard setting and a refund test still need owner verification.
-2. Verify the current Brevo sender and send a safe authentication email. Brevo handles Supabase Auth mail; Resend is currently used by order-confirmation emails; Twilio is optional SMS. Configure only providers you intend to use.
+2. Verify the current Brevo sender and send a safe authentication email. Brevo handles Supabase Auth mail; Resend is currently used by order-confirmation emails; Arkesel is used for order SMS. Configure only providers you intend to use.
 3. Review the Supabase plan and enable leaked-password protection/backups before relying on the free tier for production.
 4. Run `supabase functions deploy initialize-payment verify-payment` so the new rate limits take effect, and re-run `npm run build` for the updated checkout and tracking pages.
 5. Confirm the Instagram handle and have the refund, privacy, cookie, and terms pages reviewed by Ghana-qualified counsel.
