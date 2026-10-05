@@ -1,14 +1,40 @@
 // ============================================================================
-// SEO build step: link-preview tags, sitemap.xml and robots.txt.
-// The site address comes from VITE_PUBLIC_SITE_URL (set in Vercel). When you
-// move to your own domain, change that env var and redeploy; everything here
-// follows automatically.
+// SEO build step: structured data, link-preview tags, sitemap.xml and
+// robots.txt. The site address comes from VITE_PUBLIC_SITE_URL (set in Vercel).
+// When you move to your own domain, change that env var and redeploy;
+// everything here follows automatically.
 // ============================================================================
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { siteConfig } from './src/config/siteConfig.js';
 
-const FALLBACK_SITE_URL = 'https://the-strand-brand.vercel.app';
+const FALLBACK_SITE_URL = 'https://thestrandbrand.com';
+
+// Everything index.html asks the build to fill in. A typo in one of these names
+// would otherwise ship a literal "%SITE_UR%" into a canonical URL, so the build
+// fails rather than deploys it.
+const PLACEHOLDERS = ['SITE_URL', 'CONTACT_EMAIL', 'CONTACT_PHONE', 'SOCIAL_LINKS'];
+
+// The static Organization block in index.html has to carry the business contact
+// details, and it reads them from here rather than repeating them. Same for the
+// social profiles it claims as `sameAs`: the footer links to exactly these, so
+// the entity data and the visible links can no longer disagree.
+function fillPlaceholders(html, siteUrl) {
+  const socialLinks = [siteConfig.instagramUrl, siteConfig.tiktokUrl, siteConfig.snapchatUrl]
+    .filter(Boolean);
+  const filled = html
+    .replaceAll('%SITE_URL%', siteUrl)
+    .replaceAll('%CONTACT_EMAIL%', siteConfig.contactEmail)
+    .replaceAll('%CONTACT_PHONE%', `+${siteConfig.phoneNumber}`)
+    .replaceAll('%SOCIAL_LINKS%', JSON.stringify(socialLinks));
+
+  const missing = PLACEHOLDERS.filter((name) => filled.includes(`%${name}%`));
+  if (missing.length) {
+    throw new Error(`index.html still contains ${missing.map((n) => `%${n}%`).join(', ')} after the SEO build step.`);
+  }
+  return filled;
+}
 
 // Public pages worth indexing. Account, cart, checkout and admin are left out.
 const STATIC_ROUTES = [
@@ -85,9 +111,11 @@ export default function seoPlugin(env) {
   const siteUrl = resolveSiteUrl(env);
   return {
     name: 'strand-seo',
-    // Replaces %SITE_URL% in index.html so link previews use absolute URLs.
+    // Replaces the placeholders in index.html so link previews, the canonical
+    // tag and the structured data all use absolute URLs and the real contact
+    // details.
     transformIndexHtml(html) {
-      return html.replaceAll('%SITE_URL%', siteUrl);
+      return fillPlaceholders(html, siteUrl);
     },
     async generateBundle() {
       const productRoutes = await fetchProductRoutes(env);

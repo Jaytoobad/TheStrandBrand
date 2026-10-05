@@ -1,14 +1,16 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { fetchProductBySlug, fetchApprovedReviews } from '../services/products';
-import { formatCategoryName, formatMoney } from '../config/siteConfig';
+import { formatCategoryName, formatMoney, getPublicSiteUrl } from '../config/siteConfig';
 import posthog, { canCapturePostHog } from '../lib/posthog';
 import { useCart } from '../context/CartContext';
 import { isSoldByLength, unitPriceFor, displayPrice, lengthLabel, variantPrice, totalStock } from '../lib/pricing';
+import { absoluteUrl, productGraph } from '../lib/structuredData';
 import DeliveryEstimate from '../components/DeliveryEstimate';
 import { useToast } from '../context/ToastContext';
 import PageLoader from '../components/PageLoader';
- import usePageMeta from '../hooks/usePageMeta';
+import useJsonLd from '../hooks/useJsonLd';
+import usePageMeta from '../hooks/usePageMeta';
 
 export default function ProductDetails() {
   const { slug } = useParams();
@@ -21,7 +23,33 @@ export default function ProductDetails() {
   const [quantity, setQuantity] = useState(1);
   const { addItem } = useCart();
   const { showToast } = useToast();
-  usePageMeta(product?.name, product?.description);
+
+  // The product's photos with the one marked "Main" first, which is the photo the
+  // rest of the storefront shows (see ProductCard). The same list feeds the link
+  // preview and the Product markup, so a shared link and a search result cannot
+  // end up showing different wigs.
+  const photos = useMemo(() => [...(product?.product_images || [])]
+    .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order), [product]);
+
+  const siteUrl = getPublicSiteUrl();
+  // A customer can arrive here on a slug that migration 0020 redirected from the
+  // product's old name. Addressing the page by its current slug keeps one wig on
+  // one URL instead of letting the old address be indexed as a second copy.
+  const productUrl = product ? `${siteUrl}/product/${encodeURIComponent(product.slug)}` : undefined;
+
+  usePageMeta(product?.name, product?.description, { image: photos[0]?.url, canonical: productUrl });
+
+  // Built once per product rather than per render: useJsonLd re-runs on every
+  // change to its data, and a graph rebuilt each render would strip and re-add
+  // the tag for no reason.
+  const structuredData = useMemo(() => (product ? productGraph({
+    product,
+    reviews,
+    siteUrl,
+    images: photos.map((photo) => absoluteUrl(photo.url, siteUrl)).filter(Boolean),
+  }) : null), [product, reviews, photos, siteUrl]);
+
+  useJsonLd('product-jsonld', structuredData);
 
   useEffect(() => {
     let active = true;

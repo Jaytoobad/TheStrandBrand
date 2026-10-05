@@ -43,6 +43,87 @@
     <meta name="twitter:title" content="TheStrandBrand | Hi Beautiful, Your Signature Look Starts Here!" />
     <meta name="twitter:description" content="Premium wigs for the modern woman, delivered across Ghana." />
     <meta name="twitter:image" content="%SITE_URL%/assets/og-image.jpg" />
+    <!-- Structured data. Static rather than injected by React so it is present in
+         the HTML the server actually sends, which is what crawlers read before
+         deciding whether to execute JavaScript.
+
+         There is deliberately no "address". Publishing a street address that does
+         not exist, or that customers should not be sent to, would be false data in
+         a machine-readable format, and local-search engines use it to place a map
+         pin. This is a delivery business operating across Ghana, so areaServed
+         carries the geography instead. When there is a real, public location,
+         adding PostalAddress here is the single biggest improvement available to
+         local search.
+
+         The business contact details are placeholders filled in at build time from
+         src/config/siteConfig.js (see seo.config.js). They have to be static HTML,
+         and a second hand-typed copy of a phone number is a copy that drifts. -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "%SITE_URL%/#organization",
+            "name": "TheStrandBrand",
+            "url": "%SITE_URL%/",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "%SITE_URL%/apple-touch-icon.png",
+              "width": 180,
+              "height": 180
+            },
+            "image": "%SITE_URL%/assets/og-image.jpg",
+            "description": "Ghanaian hair brand selling premium wigs, including body wave, bone straight, curly, pixie and bob styles.",
+            "email": "%CONTACT_EMAIL%",
+            "telephone": "%CONTACT_PHONE%",
+            "sameAs": %SOCIAL_LINKS%
+          },
+          {
+            "@type": ["LocalBusiness", "HealthAndBeautyBusiness"],
+            "@id": "%SITE_URL%/#localbusiness",
+            "name": "TheStrandBrand",
+            "description": "Premium wigs for the modern woman. Quality you can trust, delivered across Ghana.",
+            "url": "%SITE_URL%/",
+            "logo": "%SITE_URL%/apple-touch-icon.png",
+            "image": "%SITE_URL%/assets/og-image.jpg",
+            "email": "%CONTACT_EMAIL%",
+            "telephone": "%CONTACT_PHONE%",
+            "parentOrganization": { "@id": "%SITE_URL%/#organization" },
+            "currenciesAccepted": "GHS",
+            "paymentAccepted": "Paystack, Mobile Money, Credit or Debit Card",
+            "areaServed": [
+              { "@type": "Country", "name": "Ghana" },
+              { "@type": "AdministrativeArea", "name": "Greater Accra" },
+              { "@type": "AdministrativeArea", "name": "Ashanti" },
+              { "@type": "AdministrativeArea", "name": "Western" },
+              { "@type": "AdministrativeArea", "name": "Central" },
+              { "@type": "AdministrativeArea", "name": "Eastern" },
+              { "@type": "AdministrativeArea", "name": "Volta" },
+              { "@type": "AdministrativeArea", "name": "Northern" },
+              { "@type": "AdministrativeArea", "name": "Upper East" },
+              { "@type": "AdministrativeArea", "name": "Upper West" },
+              { "@type": "AdministrativeArea", "name": "Bono" },
+              { "@type": "AdministrativeArea", "name": "Bono East" },
+              { "@type": "AdministrativeArea", "name": "Ahafo" },
+              { "@type": "AdministrativeArea", "name": "Western North" },
+              { "@type": "AdministrativeArea", "name": "Oti" },
+              { "@type": "AdministrativeArea", "name": "Savannah" },
+              { "@type": "AdministrativeArea", "name": "North East" }
+            ]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "%SITE_URL%/#website",
+            "url": "%SITE_URL%/",
+            "name": "TheStrandBrand",
+            "inLanguage": "en",
+            "publisher": { "@id": "%SITE_URL%/#organization" }
+          }
+        ]
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Great+Vibes&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">

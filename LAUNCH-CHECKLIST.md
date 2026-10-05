@@ -3,7 +3,7 @@
 Everything that still needs a real value, a decision or a dashboard step.
 Tick items off as you go. **Never paste secret keys into chat or commit them to git.**
 
-Last reviewed: 1 October 2026
+Last reviewed: 4 October 2026
 
 ---
 
@@ -105,6 +105,7 @@ Still to do:
 - [ ] Resend: verify the domain, then set `ORDER_NOTIFICATION_FROM_EMAIL` (this also gives order emails a matching sender instead of a `vercel.app` address)
 - [x] Sitemap submitted to Google Search Console 4 October 2026. It was submitted *before* the final rebuild, so that first fetch returned `vercel.app` URLs. Harmless, for three reasons: a sitemap is a discovery hint and does not force indexing; Google re-fetches sitemaps periodically, so the next fetch gets the corrected list; and every page on the old domain now returns `200` with `<link rel="canonical" href="https://thestrandbrand.com/...">`, so any old URL that gets indexed consolidates onto the new domain by canonical rather than competing with it. Re-submitting is free and only speeds it up
 - [ ] **Do NOT rename the Vercel project yet.** Earlier advice here suggested renaming it to `thestrandbrand` for cosmetic hyphen reasons. That is now a bad idea and should be ignored. `the-strand-brand.vercel.app` currently serves `200` with a canonical tag pointing at `thestrandbrand.com`, which is exactly the signal Google wants when moving a domain: old URLs consolidate onto the new one instead of dying. Renaming the project would take the old address offline, turning any indexed `vercel.app` URL into a `404` and throwing that consolidation away. Revisit only once the new domain is indexed in Search Console, and even then it buys nothing but tidier text
+- [x] **Only a push to `main` reaches `thestrandbrand.com`.** Verified 4 October 2026 from the GitHub API: the repository's default branch is `main`, which is what Vercel treats as the production branch, and the apex serves whatever the latest production build contains. Pushing any other branch (this worktree is on `rotating-spike`) creates a *preview* deployment on a `*.vercel.app` address and changes nothing customer-facing. From this worktree that means `git push origin HEAD:main`, not a bare `git push`. If the Vercel project's Production Branch has been changed by hand, the live site will not move on a `main` push — it is the one setting that cannot be read from the repo, and it is under **Settings → Git → Production Branch**
 
 ## 7. Payments (before accepting real money)
 
@@ -122,8 +123,86 @@ Still to do:
 - [x] Vercel PostHog token and host are configured for Production. The project uses the US host and analytics are consent-gated; include cross-border processing in counsel's review
 - [x] Supabase Edge Function PostHog settings configured with the existing US project on 1 October 2026
 - [x] `sitemap.xml` and `robots.txt`: built automatically on every deploy (`seo.config.js`), including every active product. New products appear after the next deploy
-- [ ] Google Search Console: add the site, then submit `https://the-strand-brand.vercel.app/sitemap.xml` (use your own domain once you have one)
+- [x] Google Search Console: site added and `https://thestrandbrand.com/sitemap.xml` submitted on 4 October 2026 (48 URLs, all on the new domain). Section 6 records why that first fetch returned `vercel.app` URLs and why it was harmless. The one outstanding item is re-submitting after the structured-data deploy
 - [ ] Google Business Profile (optional)
+
+### Structured data — added 4 October 2026
+
+What was actually wrong, verified against the live HTML rather than assumed: the
+site shipped **no schema.org markup at all**, and `<link rel="canonical">` and
+`og:url` were hardcoded to the home page in `index.html` and never updated. So
+every product page told Google it was a duplicate of the home page, and a link
+shared on WhatsApp previewed the logo card no matter which wig it pointed at.
+
+Shipped:
+
+- [x] **Site-wide graph in the served HTML** (`index.html`): `Organization`,
+      `LocalBusiness` + `HealthAndBeautyBusiness`, and `WebSite`, with
+      `areaServed` covering all 16 regions and **deliberately no postal address**
+      (there is no public location; inventing one puts a false map pin in a
+      machine-readable format). The business email, phone and `sameAs` social
+      links are build-time placeholders filled from `src/config/siteConfig.js`
+      (`seo.config.js`), so the footer and the markup can no longer disagree, and
+      the build fails if a placeholder name is ever misspelled
+- [x] **Per-page identity** (`usePageMeta`): every page now sets its own
+      canonical, `og:url`, `og:title`, `og:description` and preview image instead
+      of inheriting the home page's. Only `?page=` survives into the canonical — a
+      filter, sort or search term is a view of `/shop`, not a document of its own.
+      Product pages are addressed by their *current* slug, so a link using a name
+      the product used to have consolidates onto the real URL instead of being
+      indexed as a second copy
+- [x] **Product markup** (`Product` + `BreadcrumbList`, via `useJsonLd` and
+      `src/lib/structuredData.js`): price, currency, availability, item condition,
+      seller, brand, category, SKU, main photo, and — only when approved reviews
+      exist — `aggregateRating` and the `Review` entries the page is already
+      showing. Merchant-entered text is stripped of markup and escaped so a name
+      containing `</script>` cannot break out of the tag
+- [x] **Dead pages are no longer indexable.** A URL that does not exist answers
+      `200` with the app shell, so the 404 page now sends `noindex, follow`
+- [x] Verified in a real browser against the live database, not just in the build:
+      a product page emits both blocks, `canonical` and `og:url` are the product
+      URL, the preview image is the product's own photo (with the logo's
+      1200×630 dimensions removed rather than left to misdescribe it),
+      `/shop?page=2` self-canonicalises, and a dead URL is `noindex`. The `Offer`
+      price and `PreOrder`/`InStock` availability match what the page shows
+
+Open because of this work:
+
+- [ ] **Re-submit the sitemap** after this deploy and run a product URL through
+      Google's Rich Results Test. Product markup is injected by React, so it only
+      exists on the rendered page — testing the build output or `view-source`
+      will show the static block alone and look like the change did not ship
+- [ ] **Structured data is not a Merchant Center feed.** Free listings need a
+      verified domain plus a feed, and Google wants `shippingDetails` and
+      `hasMerchantReturnPolicy` before it will show price and shipping in results.
+      Those were left out here on purpose: they must state the real per-region
+      delivery fee and the real return window, and a wrong one is a Merchant Center
+      disapproval. The delivery fees in Admin → Settings and the refund policy
+      version are the source for them
+- [ ] **Confirm the social links before relying on `sameAs`.** The markup now
+      claims the Instagram, TikTok and Snapchat profiles the footer links to, and
+      the Instagram one is still the placeholder handle from section 1. Entity
+      data built on an unverified profile is worse than none
+- [ ] **Give products SKUs.** 0 of the 51 active products have one, so no `sku`
+      reaches the markup. SKUs are what a Merchant Center feed matches on, so
+      without them the catalogue cannot be submitted properly
+- [ ] **`PreOrder` availability with no release date.** 43 of 51 active products
+      are `allow_preorder` with stock 0, so they are published as `PreOrder`.
+      Google asks for an availability date on preorder and backorder offers. This
+      is the same data-quality question as the made-to-order review in section 9,
+      seen from search: confirm 43 of 51 really is made-to-order, and not the
+      result of stock never being entered
+- [ ] **Category pages cannot be crawled.** They live at
+      `/shop?category=<slug>` behind `<button>` elements, so there is no `<a href>`
+      for a crawler to follow and none of them are in the sitemap. The new
+      `BreadcrumbList` advertises those addresses, which will not help while they
+      are unreachable. Either render the category filter as links, or give
+      categories real paths and add them to `seo.config.js`
+- [ ] **The price-range branch of the markup is unreachable.** A sold-by-length
+      product emits an `AggregateOffer` (low/high/offerCount) instead of a single
+      `price`, but `Wig Bundles` — the only category with `sold_by_inches` — holds
+      **0 products**, so nothing publishes a range. Same root cause as the
+      unused length-level stock in section 9
 
 ## 9. Security follow-up
 
@@ -155,10 +234,10 @@ Still to do:
 - [ ] **Before the owner gets admin access:** enable 2FA on her Supabase account, hand over with `grant_admin_access(...)` (never a manual role edit), and walk her through `/admin/login`. When you no longer need access, revoke your own — do not delete rows
 - [x] Supabase access token rotated and working — the new `sbp_fc…` token in `.env.local` authenticates against the management API and the project is linked, so `supabase db push` works again. **Rotate it once more when the work is done: it was pasted into a chat message, so treat it as exposed**
 - [x] **Migration `0019` APPLIED 2 October 2026 — this is the most important line in this file.** It had never been applied, which was verified against live data rather than taken on trust: `allow_preorder` was still `true` on products holding real stock, so the published stock numbers were fiction — `initialize-payment` skipped the ceiling and `fulfil-payment` skipped the decrement, because `allow_preorder` switches off both halves of the stock system. The code fix had shipped; the migration that makes it bite had not. All 8 stock-tracking products now read `allow_preorder = false` and the column default is `false`, so new products are stock-tracked too. **The numbers the shop advertises are now the numbers it enforces**
-- [ ] **Review the 29 products that are genuinely made-to-order** (stock 0, not sold by length — the `raise notice` at the end of `0019` lists them). They are orderable at any time and advertise no stock. That is legitimate for made-to-order wigs, but 29 of 37 products is most of the catalogue, so confirm that is the intent and not leftover default
+- [ ] **Review the products that are genuinely made-to-order** (stock 0, not sold by length — the `raise notice` at the end of `0019` lists them). They are orderable at any time and advertise no stock. That is legitimate for made-to-order wigs, but it is most of the catalogue, so confirm that it is the intent and not leftover default. **Re-counted against live data on 4 October 2026: 51 active products, of which 43 have `allow_preorder` with stock 0. Only 5 products have any stock at all, and 0 have a SKU.** That is up from 29 of 37 when this was first written, so the catalogue has grown *and* the made-to-order share with it — either the new products were born made-to-order (migration `0019` set the column default to `false`, so new products should not be) or stock is going unentered as lines are added
 - [ ] **The sold-by-length system is switched on but unused.** One category, `Wig Bundles`, has `sold_by_inches = true`, but it holds **0 products**. No other category sells by length. So the length-level stock system that `0014`/`0015` built is currently unreachable by any customer. If lengths are meant to be sold individually, either add products to that category or flag the categories it was meant for; if lengths are only descriptive, turn the flag off
 - [x] **The hidden-category problem is fixed 2 October 2026.** `Pixie Curls SDD • 100% Human Hair • 10”` and `Blonde Bob with Dark Roots` both sat in `Luxe Pixie/Burmese Curls`, which was switched off, so no category page listed them and their category name rendered blank. That category is now active, and a query confirms every active product now sits in an active category
-- [ ] **Six categories have zero products** and will show an empty page if a customer clicks them: `Chic Pixie Cut Hair`, `Human Hair Short Bounce`, `Luxury Deepwave`, `Vietnamese Bonestraight Virgin Hair`, `Vietnamese BS Bob Wigs`, `Wig Bundles`. The filter sidebar lists every active category, so all six are reachable and empty. Either add products, deactivate them, or hide empty ones from the filter
+- [ ] **Seven categories have zero products** and will show an empty page if a customer clicks them: `Luxury Deepwave`, `Vietnamese Bonestraight Virgin Hair`, `Human Hair Short Bounce`, `Vietnamese BS Bob Wigs`, `Chic Pixie Cut Hair`, `Futura Bob Wigs` and `Wig Bundles`. Re-counted against live data on 4 October 2026 — `Futura Bob Wigs` is empty too, which is why this was six and is now seven. The filter sidebar lists every active category, so all seven are reachable and empty. Either add products, deactivate them, or hide empty ones from the filter
 - [x] **`report-error` deployed 2 October 2026 — and it needed `--no-verify-jwt`.** Deployed the default way it returned `401 UNAUTHORIZED_NO_AUTH_HEADER`, because `src/lib/errorReporter.js` reports through `navigator.sendBeacon`, which cannot set an `Authorization` header. So every *anonymous* storefront error was rejected by the gateway — precisely the blindness the function exists to remove, since not being signed in is the normal case. Redeployed with `--no-verify-jwt` and verified: a header-less POST returns `200`, an empty message is still refused with `400`, and the rate limits (120/hour per hashed address, 30/hour per fingerprint) hold. Use `supabase functions deploy report-error --no-verify-jwt`
 - [x] **Renaming a product no longer breaks its URL.** `AdminProductForm` sends `slug: slugify(form.name)` on *every* save, so editing a name silently repointed `/product/<slug>` and any link already shared on WhatsApp or bookmarked became a dead link, with nothing recording the old value. Migration `0020` adds `slug_redirects`, written only by a `SECURITY DEFINER` trigger; the storefront follows it, chains up to 5 hops and refuses to loop. Verified with real renames including the two-hop and cycle cases
 - [x] **Product and category names cleaned 2 October 2026.** Removed hyphens and dashes, normalised the ragged `|` separators, collapsed double spaces and stripped stray leading/trailing whitespace across 6 categories and 26 products: `Body Wave-Futura Fibre Wigs` is now `Body Wave Futura Fibre Wigs`, and `Black and Brown Bodywave| 30” | 5x5 Closure` is now `Black and Brown Bodywave | 30” | 5x5 Closure`. **No slug changed** — they were already fully normalised, so this carried no URL risk at all
