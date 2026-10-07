@@ -411,6 +411,15 @@ for (const item of items) {
 
     const paystackData = await paystackRes.json();
     if (!paystackData.status) {
+      // Without this, a rejected transaction (bad key, wrong mode,
+      // invalid amount) looks identical to any other failure and the
+      // real reason Paystack gave is lost. Log it so the next failure
+      // is diagnosable from the Supabase function logs.
+      console.error('Paystack transaction/initialize failed:', {
+        httpStatus: paystackRes.status,
+        paystackMessage: paystackData.message,
+        paystackCode: paystackData.code,
+      });
       return json({ error: 'Could not start payment. Please try again.' }, 502);
     }
 
