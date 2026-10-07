@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchAllOrders } from '../../services/admin';
+import { fetchAllOrders, deleteUnpaidOrders } from '../../services/admin';
 import { formatMoney, formatOrderStatus } from '../../config/siteConfig'; // formatOrderStatus: filter labels
 import PageLoader from '../../components/PageLoader';
 import StatusPill from '../components/StatusPill';
@@ -15,6 +15,20 @@ export default function AdminOrders() {
   const [paymentStatus, setPaymentStatus] = useState('');
   const [search, setSearch] = useState('');
   const [loadError, setLoadError] = useState(false);
+
+  async function handleDeleteUnpaid() {
+    if (!window.confirm('Delete ALL orders where payment is not "paid"? This cannot be undone.')) return;
+    setLoading(true);
+    try {
+      await deleteUnpaidOrders();
+      await load();
+    } catch (err) {
+      console.error(err);
+      alert('Failed to delete unpaid orders.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   function load() {
     setLoading(true);
@@ -48,6 +62,9 @@ export default function AdminOrders() {
           <option value="refunded">Refunded</option>
         </select>
         <button className="btn btn-sm btn-outline" onClick={load}>Search</button>
+        <button className="btn btn-sm btn-danger" onClick={handleDeleteUnpaid} disabled={loading}>
+          Remove Unpaid Orders
+        </button>
       </div>
 
       {loading ? <PageLoader /> : (

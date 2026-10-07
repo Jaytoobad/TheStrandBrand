@@ -311,6 +311,20 @@ export async function updateOrderShipping(orderId, fields) {
   if (error) throw error;
 }
 
+export async function deleteOrder(orderId) {
+  const { error } = await supabase.from('orders').delete().eq('id', orderId);
+  if (error) throw error;
+  await logActivity('delete_order', { id: orderId });
+}
+
+export async function deleteUnpaidOrders() {
+  // Deletes all orders where payment_status is not 'paid' (i.e. pending, failed, refunded).
+  // The cascade on order_items, order_status_history, payments handles dependent rows.
+  const { error } = await supabase.from('orders').delete().neq('payment_status', 'paid');
+  if (error) throw error;
+  await logActivity('delete_unpaid_orders', {});
+}
+
 // --- Customers ---
 export async function fetchAllCustomers() {
   const { data: customers, error } = await supabase.from('profiles').select('*').eq('role', 'customer').order('created_at', { ascending: false });
