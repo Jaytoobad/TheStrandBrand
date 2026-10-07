@@ -123,22 +123,22 @@ async function sendSms(to, message) {
   }
   if (!to) return;
 
-  const response = await fetch('https://sms.sasusync.com/api/send', {
+  const response = await fetch('https://sms.sasulabs.me/api/v1/send', {
     method: 'POST',
     headers: {
-      Authorization: 'Bearer ' + apiKey,
+      'X-API-Key': apiKey,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      sender_id: sender,
+      sender,
       message,
       recipients: [to],
     }),
   });
 
   const body = await response.json().catch(() => null);
-  if (!response.ok || body?.status !== 'success') {
-    const reason = body?.message || body?.data?.message || 'no reason given';
+  if (!response.ok || !body?.success) {
+    const reason = body?.message || (typeof body?.detail === 'string' ? body.detail : JSON.stringify(body?.detail)) || 'no reason given';
     const err = new Error('SMS provider did not accept the message (HTTP ' + response.status + '): ' + reason);
     await reportNotificationError(err.message, { recipient: to, provider_status: response.status });
     throw err;

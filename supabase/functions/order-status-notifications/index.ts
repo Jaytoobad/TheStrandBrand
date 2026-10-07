@@ -40,7 +40,7 @@ Deno.serve(async (req) => {
 
   const { data: order, error } = await supabase
     .from('orders')
-    .select('id, order_number, customer_name, customer_email, customer_phone, total')
+    .select('id, order_number, customer_name, customer_email, customer_phone, total, delivery_region, delivery_city, delivery_area, delivery_digital_address, delivery_directions')
     .eq('id', orderId)
     .single();
 
