@@ -277,6 +277,26 @@ export async function updateOrderStatus(orderId, status, note) {
   if (error) throw error;
   await supabase.from('order_status_history').insert({ order_id: orderId, status, note });
   await logActivity('update_order_status', { orderId, status });
+
+  // Send status change notifications for in_transit and delivered
+  if (status === 'in_transit' || status === 'delivered') {
+    try {
+      const { data: order } = await supabase.from('orders').select('id, order_number, customer_name, customer_email, customer_phone, total').eq('id', orderId).single();
+      if (order) {
+        const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/order-status-notifications`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,
+          },
+          body: JSON.stringify({ orderId: order.id, status }),
+        });
+        if (!response.ok) console.warn('Status notification failed:', await response.text());
+      }
+    } catch (err) {
+      console.warn('Could not send status notification:', err);
+    }
+  }
 }
 
 export async function updateOrderShipping(orderId, fields) {

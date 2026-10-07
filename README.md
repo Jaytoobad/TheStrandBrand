@@ -189,9 +189,9 @@ There are three:
 | `paystack-webhook` | Called directly by Paystack's servers (not the browser) when a payment's status changes. This is the *reliable* path, since a customer can close their browser before the redirect fires. Verifies Paystack's HMAC signature before trusting anything. |
 
 After a payment is first confirmed, shared fulfilment sends an order confirmation
-email through Resend and optionally an SMS through Twilio. Supabase Auth emails
+email through Resend and optionally an SMS through Sasusync. Supabase Auth emails
 (signup confirmation and password reset) use the separate Brevo SMTP configuration
-in the Supabase dashboard; that does not route order emails. Twilio is optional
+in the Supabase dashboard; that does not route order emails. Sasusync is optional
 and order SMS is skipped unless its secrets are configured. The handlers are
 idempotent so the webhook and redirect verification do not send duplicate confirmations.
 
@@ -217,14 +217,15 @@ These are **server-side only** — never put them in `.env` or any frontend file
 supabase secrets set PAYSTACK_SECRET_KEY=sk_test_xxxxxxxxxxxx
 supabase secrets set RESEND_API_KEY=re_xxxxxxxxxxxx
 supabase secrets set ORDER_NOTIFICATION_FROM_EMAIL="TheStrandBrand <orders@your-verified-domain.example>"
-supabase secrets set ARKESEL_API_KEY=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-supabase secrets set ARKESEL_SENDER_ID=TheStrand
+supabase secrets set SASUSYNC_API_KEY=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+supabase secrets set SASUSYNC_SENDER_ID=TheStrand
+supabase secrets set ADMIN_PHONE_NUMBER=+233XXXXXXXXX
 supabase secrets set PUBLIC_SITE_URL=https://thestrandbrand.com
 ```
 
 Verify the sender domain and sender address in Resend before testing email.
-Arkesel needs an approved sender ID before it will send under a brand name: it
-is an operator-level approval requested from inside the Arkesel account, it takes
+Sasusync needs an approved sender ID before it will send under a brand name: it
+is an operator-level approval requested from inside the Sasusync account, it takes
 a few business days, and the name is limited to **11 characters** — so
 `TheStrandBrand` (14) cannot be used and something like `TheStrand` or
 `StrandBrand` has to be chosen instead. Replace all example values above with real
@@ -482,12 +483,12 @@ and deployment requirements are listed below.
 - Frontend (`.env`): `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
    `VITE_PAYSTACK_PUBLIC_KEY`, `VITE_PUBLIC_SITE_URL`
 - Edge Function secrets: `PAYSTACK_SECRET_KEY`, `RESEND_API_KEY`,
-  `ORDER_NOTIFICATION_FROM_EMAIL`, `ARKESEL_API_KEY`, `ARKESEL_SENDER_ID`,
-  `PUBLIC_SITE_URL`
+  `ORDER_NOTIFICATION_FROM_EMAIL`, `SASUSYNC_API_KEY`, `SASUSYNC_SENDER_ID`,
+  `ADMIN_PHONE_NUMBER`, `PUBLIC_SITE_URL`
 
 ### Manual Setup Steps Remaining
 1. In Paystack, verify the business account and confirm the live webhook URL. A production payment succeeded on 30 September 2026, but the webhook dashboard setting and a refund test still need owner verification.
-2. Verify the current Brevo sender and send a safe authentication email. Brevo handles Supabase Auth mail; Resend is currently used by order-confirmation emails; Arkesel is used for order SMS. Configure only providers you intend to use.
+2. Verify the current Brevo sender and send a safe authentication email. Brevo handles Supabase Auth mail; Resend is currently used by order-confirmation emails; Sasusync is used for order SMS. Configure only providers you intend to use.
 3. Review the Supabase plan and enable leaked-password protection/backups before relying on the free tier for production.
 4. Run `supabase functions deploy initialize-payment verify-payment` so the new rate limits take effect, and re-run `npm run build` for the updated checkout and tracking pages.
 5. Confirm the Instagram handle and have the refund, privacy, cookie, and terms pages reviewed by Ghana-qualified counsel.
