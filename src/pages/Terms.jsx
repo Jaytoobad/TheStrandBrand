@@ -13,7 +13,7 @@ export default function Terms() {
       <p>Prices are shown in Ghanaian Cedis. Any delivery fee is displayed in your order summary before payment. An order is confirmed after payment has been verified. Product availability is shown on each product page.</p>
 
       <h2>Custom made and preorder timing</h2>
-      <p>Wigs marked as available to preorder are made after the order is confirmed. Allow about 7 days for preparation, followed by 2 to 3 days for delivery. The expected total is about 9 to 10 days. These are estimates, not a guaranteed delivery date.</p>
+      <p>Wigs marked as available to preorder are made after the order is confirmed. Please allow 7-10 days for your order to be processed and prepared for dispatch. Delivery takes an additional 2–3 days. These are estimates, not a guaranteed delivery date.</p>
 
       <h2>Refunds, cancellations, and returns</h2>
       <p>Preorders and custom made hair orders are non refundable after payment and confirmation. For return or exchange requests, follow the <Link to="/refund-policy">Refund &amp; Return Policy</Link>.</p>

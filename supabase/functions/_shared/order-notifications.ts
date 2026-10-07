@@ -47,7 +47,7 @@ async function sendOrderEmail(order, items) {
   const customerName = escapeHtml(order.customer_name);
   const siteUrl = (Deno.env.get('PUBLIC_SITE_URL') || '').replace(/\/$/, '');
   const trackLink = siteUrl ? '<p><a href="' + escapeHtml(siteUrl) + '/track-order">Track your order</a></p>' : '';
-  const html = '<p>Hello ' + customerName + ',</p><p>Your payment is confirmed and we have started preparing your custom made order.</p><p><strong>Order ' + orderNumber + '</strong></p><ul>' + itemRows + '</ul><p>Allow about 7 days for preparation, followed by 2 to 3 days for delivery. The estimated total is 9 to 10 days.</p><p>Order total: <strong>GH\u20b5' + Number(order.total).toFixed(2) + '</strong></p>' + trackLink + '<p>Thank you for choosing TheStrandBrand.</p>';
+  const html = '<p>Hello ' + customerName + ',</p><p>Your payment is confirmed and we have started preparing your custom made order.</p><p><strong>Order ' + orderNumber + '</strong></p><ul>' + itemRows + '</ul><p>Please allow 7-10 days for your order to be processed and prepared for dispatch. Delivery takes an additional 2\u20133 days.</p><p>Order total: <strong>GH\u20b5' + Number(order.total).toFixed(2) + '</strong></p>' + trackLink + '<p>Thank you for choosing TheStrandBrand.</p>';
 
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -101,7 +101,7 @@ async function sendOrderSms(order) {
     console.warn('Order SMS skipped for ' + order.order_number + ': customer phone is not a valid Ghana number.');
     return;
   }
-  await sendSms(to, 'TheStrandBrand: Order ' + order.order_number + ' is confirmed. Custom wig preparation takes about 7 days, then delivery takes 2 to 3 days. Estimated total: 9 to 10 days.');
+  await sendSms(to, 'TheStrandBrand: Order ' + order.order_number + ' is confirmed. Please allow 7-10 days for processing and dispatch preparation. Delivery takes an additional 2-3 days.');
 }
 
 async function sendOrderStatusSms(order, status) {
