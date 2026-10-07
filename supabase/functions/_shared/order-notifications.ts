@@ -36,6 +36,12 @@ function deliveryLocation(order) {
   return parts.length > 0 ? parts.join(', ') : 'location not specified';
 }
 
+// Short delivery line for customer-facing SMS: area + city, falling back to region.
+function customerDeliveryLine(order) {
+  const parts = [order.delivery_area, order.delivery_city, order.delivery_region].filter(Boolean);
+  return parts.join(', ');
+}
+
 function trackUrl(order) {
   const siteUrl = Deno.env.get('PUBLIC_SITE_URL') || 'https://thestrandbrand.com';
   return siteUrl.replace(/\/$/, '') + '/track-order?ref=' + order.order_number;
@@ -151,11 +157,18 @@ async function sendOrderSms(order) {
     console.warn('Order SMS skipped for ' + order.order_number + ': customer phone is not a valid Ghana number.');
     return;
   }
-  const delivery = deliveryLocation(order);
+  const deliveryLine = customerDeliveryLine(order);
+  const url = trackUrl(order);
   await sendSms(
     to,
-    'TheStrandBrand: Order ' + order.order_number + ' confirmed for GH\u20b5' + Number(order.total).toFixed(2) +
-    '. Deliver to: ' + delivery + '. Allow 7-10 days processing + 2-3 days delivery. Track: ' + trackUrl(order)
+    'Hi ' + order.customer_name.split(' ')[0] + '\n' +
+    'Your order with TheStrandBrand is confirmed!\u{1F389}\n\n' +
+    'Order #' + order.order_number + '\n' +
+    'Total: GH\u20b5' + Number(order.total).toFixed(2) + '\n' +
+    'Delivery: ' + deliveryLine + '\n\n' +
+    'Please allow 7\u201310 days for processing + 2\u20133 days for delivery.\n\n' +
+    'Track your order here: ' + url + '\n\n' +
+    'Thank you for shopping with us! \u{1F90E}'
   );
 }
 
@@ -187,9 +200,10 @@ async function sendAdminOrderSms(order) {
   const delivery = deliveryLocation(order);
   await sendSms(
     to,
-    'TheStrandBrand: New order ' + order.order_number + ' for GH\u20b5' + Number(order.total).toFixed(2) +
-    '. Customer: ' + order.customer_name + ' (' + order.customer_phone + '). Deliver to: ' + delivery +
-    '. Track: ' + trackUrl(order)
+    'TheStrandBrand: NEW ORDER ' + order.order_number + ' | GH\u20b5' + Number(order.total).toFixed(2) +
+    ' | ' + order.customer_name + ' (' + order.customer_phone + ')' +
+    ' | Deliver to: ' + delivery +
+    ' | Track: ' + trackUrl(order)
   );
 }
 
