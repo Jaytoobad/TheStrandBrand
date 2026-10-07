@@ -23,3 +23,6 @@ public/assets/*.jpeg
 .claude/
 .kilo/
 skills-lock.json
+
+# Error triage cursor — local only, not committed
+.error-triage-cursor.json
