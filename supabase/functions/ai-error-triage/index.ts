@@ -66,7 +66,6 @@ Deno.serve(async (req) => {
   for (let i = 0; i < errors.length; i++) {
     const err = errors[i];
     const classification = classifications[i] || 'unknown';
-    void classification;
 
     summary[classification as keyof typeof summary] = (summary[classification as keyof typeof summary] as number) + 1;
 
