@@ -106,7 +106,7 @@ async function sendOrderEmail(order, items) {
   const senderEmail = (angleMatch ? angleMatch[2] : from).trim();
   const senderName = angleMatch ? angleMatch[1].trim() : '';
 
-  const response = await fetch('https://api.brevo.com/v3/smtpEmail', {
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     headers: {
       'api-key': apiKey,
@@ -116,7 +116,7 @@ async function sendOrderEmail(order, items) {
       sender: senderName ? { email: senderEmail, name: senderName } : { email: senderEmail },
       to: [{ email: order.customer_email }],
       subject: 'Order ' + order.order_number + ' confirmed',
-      html,
+      htmlContent: html,
     }),
   });
   if (!response.ok) {
