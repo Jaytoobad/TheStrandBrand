@@ -176,9 +176,17 @@ async function sendOrderStatusSms(order, status) {
   const to = toE164Ghana(order.customer_phone);
   if (!to) return;
 
+  const delivery = customerDeliveryLine(order);
+  const url = trackUrl(order);
+  const orderRef = '#' + order.order_number;
+
   const messages = {
-    in_transit: 'TheStrandBrand: Your order ' + order.order_number + ' is out for delivery to ' + deliveryLocation(order) + '. Expected within 2-3 days. Track: ' + trackUrl(order),
+    dispatched: 'TheStrandBrand: Order ' + order.order_number + ' has been dispatched from our workshop. Expected delivery within 2-3 days. Track: ' + url,
+    in_transit: 'TheStrandBrand: Your order ' + order.order_number + ' is out for delivery to ' + delivery + '. Expected today. Track: ' + url,
     delivered: 'TheStrandBrand: Your order ' + order.order_number + ' has been delivered. Thank you for choosing us!',
+    cancelled: 'TheStrandBrand: Order ' + order.order_number + ' was cancelled. A refund of GH\u20b5' + Number(order.total).toFixed(2) + ' will be processed shortly. Contact us on WhatsApp if you have questions.',
+    expired: 'TheStrandBrand: Order ' + order.order_number + ' was released (not paid). Your cart was not charged. Start a new order anytime at thestrandbrand.com.',
+    refunded: 'TheStrandBrand: A refund of GH\u20b5' + Number(order.total).toFixed(2) + ' for order ' + order.order_number + ' has been processed. It should appear in your account within 3-5 business days.',
   };
 
   const message = messages[status];

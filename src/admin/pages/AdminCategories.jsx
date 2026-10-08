@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchAllCategories, saveCategory, setCategoryActive, uploadCategoryImage } from '../../services/admin';
+import { fetchAllCategories, saveCategory, setCategoryActive, uploadCategoryImage, reorderCategories } from '../../services/admin';
 import { useToast } from '../../context/ToastContext';
 import { compressImage } from '../../lib/imageCompression';
 import PageLoader from '../../components/PageLoader';
@@ -29,6 +29,7 @@ export default function AdminCategories() {
   const [editing, setEditing] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [brokenUrl, setBrokenUrl] = useState(null);
   const { showToast } = useToast();
 
@@ -89,6 +90,28 @@ export default function AdminCategories() {
     }
   }
 
+  async function moveCategory(c, direction) {
+    const current = categories.findIndex((item) => item.id === c.id);
+    if (current < 0) return;
+    const target = direction === 'up' ? current - 1 : current + 1;
+    if (target < 0 || target >= categories.length) return;
+
+    const reordered = [...categories];
+    [reordered[current], reordered[target]] = [reordered[target], reordered[current]];
+    setCategories(reordered);
+
+    try {
+      setReordering(true);
+      await reorderCategories(reordered.map((c) => c.id));
+      await load();
+    } catch {
+      showToast('Could not reorder category.', 'error');
+      load();
+    } finally {
+      setReordering(false);
+    }
+  }
+
   if (loading) return <PageLoader />;
 
   return (
@@ -102,10 +125,17 @@ export default function AdminCategories() {
 
       <div className="data-table-wrap">
         <table className="data-table is-stacked">
-          <thead><tr><th>Name</th><th>Description</th><th>Status</th><th>Type</th><th>Actions</th></tr></thead>
+          <thead><tr><th>#</th><th>Name</th><th>Description</th><th>Status</th><th>Type</th><th>Actions</th></tr></thead>
           <tbody>
-            {categories.map((c) => (
+            {categories.map((c, index) => (
               <tr key={c.id}>
+                <td data-label="Order" className="cell-narrow">
+                  <span className="text-muted">{c.sort_order}</span>
+                  <div className="reorder-controls">
+                    <button className="btn btn-xs btn-outline" onClick={() => moveCategory(c, 'up')} disabled={index === 0 || reordering} title="Move up">↑</button>
+                    <button className="btn btn-xs btn-outline" onClick={() => moveCategory(c, 'down')} disabled={index === categories.length - 1 || reordering} title="Move down">↓</button>
+                  </div>
+                </td>
                 <td className="cell-primary">{formatCategoryName(c.name)}</td>
                 <td data-label="Description" className="cell-wide">{c.description || '—'}</td>
                 <td data-label="Status"><span className={`admin-pill ${c.is_active ? 'is-good' : 'is-neutral'}`}>{c.is_active ? 'Active' : 'Hidden'}</span></td>
