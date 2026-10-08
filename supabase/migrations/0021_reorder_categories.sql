@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Reorder categories: assigns fresh sort_order values 0..N based on the order
--- of UUIDs passed in. Called from the admin panel when the owner drags
--- categories into a new sequence.
+-- of UUIDs passed in. Called from the admin panel when the owner reorders
+-- categories via the move-up / move-down buttons.
 -- ============================================================================
 
 create or replace function public.reorder_categories(p_ordered_ids uuid[])
@@ -11,14 +11,15 @@ security definer
 set search_path = ''
 as $$
 declare
+  cat_id uuid;
   i int := 0;
 begin
-  foreach p_ordered_ids[i]
+  foreach cat_id in array p_ordered_ids
   loop
     update public.categories
       set sort_order = i,
           updated_at = now()
-    where id = p_ordered_ids[i];
+    where id = cat_id;
     i := i + 1;
   end loop;
 end;
