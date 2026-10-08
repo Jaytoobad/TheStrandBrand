@@ -237,17 +237,20 @@ async function sendAdminSms(
   supabase: ReturnType<typeof createClient>,
   err: ErrorReport,
 ) {
-  const adminPhone = Deno.env.get('ADMIN_PHONE_NUMBER');
   const apiKey = Deno.env.get('SASUSYNC_API_KEY');
   const sender = Deno.env.get('SASUSYNC_SENDER_ID');
-  if (!adminPhone || !apiKey || !sender) {
-    console.warn('Admin SMS alert skipped. Configure ADMIN_PHONE_NUMBER, SASUSYNC_API_KEY, SASUSYNC_SENDER_ID.');
+  if (!apiKey || !sender) {
+    console.warn('Admin SMS alert skipped. Configure SASUSYNC_API_KEY, SASUSYNC_SENDER_ID.');
     return;
   }
 
-  const to = toE164Ghana(adminPhone);
-  if (!to) {
-    console.warn('Admin phone number is not a valid Ghana number.');
+  // Send to both the primary admin number and the alternate number.
+  const rawPhones = (Deno.env.get('ADMIN_PHONE_NUMBER') || '') + ',' + (Deno.env.get('ADMIN_PHONE_NUMBER_ALT') || '');
+  const recipients = rawPhones.split(',').map((p) => p.trim()).filter(Boolean);
+
+  const tos = recipients.map(toE164Ghana).filter((p): p is string => p !== null);
+  if (tos.length === 0) {
+    console.warn('No valid Ghana phone numbers configured for admin SMS alerts.');
     return;
   }
 
@@ -258,6 +261,6 @@ async function sendAdminSms(
   await fetch('https://sms.sasulabs.me/api/v1/send', {
     method: 'POST',
     headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sender, message: text, recipients: [to] }),
+    body: JSON.stringify({ sender, message: text, recipients: tos }),
   }).catch((e) => console.error('Failed to send admin alert SMS:', e));
 }

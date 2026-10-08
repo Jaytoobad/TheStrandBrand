@@ -30,16 +30,10 @@ function escapeHtml(value) {
 }
 
 // Build a short "Region, City, Area, Digital Address" string from the order's
-// delivery fields, so both customer and admin SMS can carry the delivery details.
+// delivery fields, so admin SMS can carry the delivery details.
 function deliveryLocation(order) {
   const parts = [order.delivery_region, order.delivery_city, order.delivery_area, order.delivery_digital_address].filter(Boolean);
   return parts.length > 0 ? parts.join(', ') : 'location not specified';
-}
-
-// Short delivery line for customer-facing SMS: area + city, falling back to region.
-function customerDeliveryLine(order) {
-  const parts = [order.delivery_area, order.delivery_city, order.delivery_region].filter(Boolean);
-  return parts.join(', ');
 }
 
 function trackUrl(order) {
@@ -165,18 +159,13 @@ async function sendOrderSms(order) {
     console.warn('Order SMS skipped for ' + order.order_number + ': customer phone is not a valid Ghana number.');
     return;
   }
-  const deliveryLine = customerDeliveryLine(order);
+  const customerName = order.customer_name.split(' ')[0];
   const url = trackUrl(order);
   await sendSms(
     to,
-    'Hi ' + order.customer_name.split(' ')[0] + '\n' +
-    'Your order with TheStrandBrand is confirmed!\u{1F389}\n\n' +
-    'Order #' + order.order_number + '\n' +
-    'Total: GH\u20b5' + Number(order.total).toFixed(2) + '\n' +
-    'Delivery: ' + deliveryLine + '\n\n' +
-    'Please allow 7\u201310 days for processing + 2\u20133 days for delivery.\n\n' +
-    'Track your order here: ' + url + '\n\n' +
-    'Thank you for shopping with us! \u{1F90E}'
+    'Hi ' + customerName + '\u{1F90E}\n' +
+    'Your order #' + order.order_number + ' has been packaged and is ready for delivery!\u{1F4E6} Please expect a call from our delivery company within the next 24\u201348 hours.\n\n' +
+    'TheStrandBrand\u{1F90E}'
   );
 }
 
@@ -184,14 +173,10 @@ async function sendOrderStatusSms(order, status) {
   const to = toE164Ghana(order.customer_phone);
   if (!to) return;
 
-  const delivery = customerDeliveryLine(order);
-  const url = trackUrl(order);
-  const orderRef = '#' + order.order_number;
-
   const messages = {
-    dispatched: 'TheStrandBrand: Order ' + order.order_number + ' has been dispatched from our workshop. Expected delivery within 2-3 days. Track: ' + url,
-    in_transit: 'TheStrandBrand: Your order ' + order.order_number + ' is out for delivery to ' + delivery + '. Expected today. Track: ' + url,
-    delivered: 'TheStrandBrand: Your order ' + order.order_number + ' has been delivered. Thank you for choosing us!',
+    delivered: 'Hi ' + order.customer_name.split(' ')[0] + '\u{1F90E}\n' +
+      'Your order #' + order.order_number + ' has been delivered!\u{1F4E6} We hope you love your new hair.\n\n' +
+      'Thank you for shopping with TheStrandBrand\u{1F90E}',
     cancelled: 'TheStrandBrand: Order ' + order.order_number + ' was cancelled. A refund of GH\u20b5' + Number(order.total).toFixed(2) + ' will be processed shortly. Contact us on WhatsApp if you have questions.',
     expired: 'TheStrandBrand: Order ' + order.order_number + ' was released (not paid). Your cart was not charged. Start a new order anytime at thestrandbrand.com.',
     refunded: 'TheStrandBrand: A refund of GH\u20b5' + Number(order.total).toFixed(2) + ' for order ' + order.order_number + ' has been processed. It should appear in your account within 3-5 business days.',
@@ -202,25 +187,24 @@ async function sendOrderStatusSms(order, status) {
 }
 
 async function sendAdminOrderSms(order) {
-  const adminPhone = Deno.env.get('ADMIN_PHONE_NUMBER');
-  if (!adminPhone) {
-    await reportNotificationError('ADMIN_PHONE_NUMBER secret not set — admin order notification SMS was skipped.', { order_number: order.order_number });
-    return;
-  }
-  const to = toE164Ghana(adminPhone);
-  if (!to) {
-    await reportNotificationError('ADMIN_PHONE_NUMBER is not a valid Ghana number — admin order notification SMS was skipped.', { order_number: order.order_number, configured_number: adminPhone });
+  const rawPhones = (Deno.env.get('ADMIN_PHONE_NUMBER') || '') + ',' + (Deno.env.get('ADMIN_PHONE_NUMBER_ALT') || '');
+  const recipients = rawPhones.split(',').map((p) => p.trim()).filter(Boolean);
+  const tos = recipients.map(toE164Ghana).filter((p): p is string => p !== null);
+  if (tos.length === 0) {
+    await reportNotificationError('No valid Ghana phone numbers configured for admin SMS alerts.', { order_number: order.order_number });
     return;
   }
 
   const delivery = deliveryLocation(order);
-  await sendSms(
-    to,
-    'TheStrandBrand: NEW ORDER ' + order.order_number + ' | GH\u20b5' + Number(order.total).toFixed(2) +
+  const text = 'TheStrandBrand: NEW ORDER ' + order.order_number + ' | GH\u20b5' + Number(order.total).toFixed(2) +
     ' | ' + order.customer_name + ' (' + order.customer_phone + ')' +
     ' | Deliver to: ' + delivery +
-    ' | Track: ' + trackUrl(order)
-  );
+    ' | Track: ' + trackUrl(order);
+
+  // Send to every configured admin number.
+  for (const to of tos) {
+    await sendSms(to, text);
+  }
 }
 
 export async function sendOrderNotifications(order, items) {

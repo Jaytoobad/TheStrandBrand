@@ -284,25 +284,26 @@ export async function updateOrderStatus(orderId, status, note) {
   await supabase.from('order_status_history').insert({ order_id: orderId, status, note });
   await logActivity('update_order_status', { orderId, status });
 
-   // Send status change notifications to the customer for any tracked status change.
-   if (['in_transit', 'delivered', 'dispatched', 'cancelled', 'refunded'].includes(status)) {
-     try {
-       const { data: order } = await supabase.from('orders').select('id, order_number, customer_name, customer_email, customer_phone, total, delivery_region, delivery_city, delivery_area').eq('id', orderId).single();
-       if (order) {
-         const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/order-status-notifications`, {
-           method: 'POST',
-           headers: {
-             'Content-Type': 'application/json',
-             Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,
-           },
-           body: JSON.stringify({ orderId: order.id, status }),
-         });
-         if (!res.ok) console.warn('Status notification failed:', await res.text());
-       }
-     } catch (err) {
-       console.warn('Could not send status notification:', err);
-     }
-   }
+// Send status change notifications to the customer for tracked statuses.
+    // Dispatched and in_transit are excluded — the delivery company handles those updates.
+    if (['paid', 'delivered', 'cancelled', 'refunded'].includes(status)) {
+      try {
+        const { data: order } = await supabase.from('orders').select('id, order_number, customer_name, customer_email, customer_phone, total, delivery_region, delivery_city, delivery_area').eq('id', orderId).single();
+        if (order) {
+          const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/order-status-notifications`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,
+            },
+            body: JSON.stringify({ orderId: order.id, status }),
+          });
+          if (!res.ok) console.warn('Status notification failed:', await res.text());
+        }
+      } catch (err) {
+        console.warn('Could not send status notification:', err);
+      }
+    }
  }
 
 export async function updateOrderShipping(orderId, fields) {

@@ -6,7 +6,7 @@ import PageLoader from '../../components/PageLoader';
 import StatusPill from '../components/StatusPill';
 import LoadError from '../components/LoadError';
 
-const STATUSES = ['pending_payment', 'paid', 'processing', 'packaged', 'dispatched', 'in_transit', 'delivered', 'cancelled', 'expired', 'refunded'];
+const STATUSES = ['pending_payment', 'paid', 'processing', 'packaged', 'delivered', 'cancelled', 'expired', 'refunded'];
 
 export default function AdminOrders() {
   const [orders, setOrders] = useState([]);
