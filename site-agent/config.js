@@ -56,10 +56,28 @@ export const CONFIG = {
 
   // AI configuration (for analysis)
   ai: {
+    enabled: process.env.AI_ENABLED !== 'false', // Master switch for AI analysis
+    provider: process.env.AI_PROVIDER || 'openai', // 'openai' | 'anthropic' | 'gemini'
     apiKey: process.env.AI_API_KEY || '',
-    model: process.env.AI_MODEL || 'gpt-4o-mini',
-    dailyCostCapUsd: parseFloat(process.env.AI_DAILY_COST_CAP_USD || '10'),
+    model: process.env.AI_MODEL || '', // Empty = provider default
+    dailyCostCapUsd: parseFloat(process.env.AI_DAILY_COST_CAP_USD || '0'), // 0 = no cost cap (for free tiers)
+    dailyCallCap: parseInt(process.env.AI_DAILY_CALL_CAP || '100', 10), // Hard cap on AI calls per day
     maxTokensPerRequest: 4000,
+    requestsPerMinute: parseInt(process.env.AI_REQUESTS_PER_MINUTE || '10', 10), // Rate limit
+    patchMode: process.env.AI_PATCH_MODE || 'pr_only', // 'pr_only' | 'auto'
+    // Provider-specific defaults
+    openai: {
+      defaultModel: 'gpt-4o-mini',
+      baseUrl: 'https://api.openai.com/v1',
+    },
+    anthropic: {
+      defaultModel: 'claude-3-haiku-20240307',
+      baseUrl: 'https://api.anthropic.com/v1',
+    },
+    gemini: {
+      defaultModel: 'gemini-2.0-flash-lite', // Free tier eligible model
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    },
   },
 
   // Cost/rate limits
@@ -82,6 +100,7 @@ export const CONFIG = {
   paths: {
     incidentsDir: './site-agent/incidents',
     stateFile: './site-agent/state.json',
+    analysisCacheDir: './site-agent/analysis-cache',
   },
 };
 
