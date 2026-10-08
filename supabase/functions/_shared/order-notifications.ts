@@ -131,7 +131,7 @@ async function sendSms(to, message) {
   }
   if (!to) return;
 
-  const response = await fetch('https://sms.sasulabs.me/api/v1/send', {
+  const response = await fetch('https://sms.sasusync.com/api/v1/send', {
     method: 'POST',
     headers: {
       'X-API-Key': apiKey,
@@ -160,7 +160,6 @@ async function sendOrderSms(order) {
     return;
   }
   const customerName = order.customer_name.split(' ')[0];
-  const url = trackUrl(order);
   await sendSms(
     to,
     'Hi ' + customerName + '\u{1F90E}\n' +

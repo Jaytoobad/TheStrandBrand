@@ -15,7 +15,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': Deno.env.get('PUBLIC_SITE_URL') || 'https://thestrandbrand.com',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
@@ -258,7 +258,7 @@ async function sendAdminSms(
   const context = err.context ? JSON.stringify(err.context).slice(0, 80) : '';
   const text = 'TheStrandBrand: CRITICAL ERROR ⚠️ ' + shortMsg + (context ? ' ' + context : '') + ' (' + err.occurrences + 'x). Check Admin -> Errors.';
 
-  await fetch('https://sms.sasulabs.me/api/v1/send', {
+  await fetch('https://sms.sasusync.com/api/v1/send', {
     method: 'POST',
     headers: { 'X-API-Key': apiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({ sender, message: text, recipients: tos }),
