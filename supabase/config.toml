@@ -241,24 +241,31 @@ otp_expiry = 3600
 
 [auth.email.notification.email_changed]
 enabled = true
+subject = "Your email address was changed"
 
 [auth.email.notification.identity_linked]
 enabled = true
+subject = "A new sign-in method was linked to your account"
 
 [auth.email.notification.identity_unlinked]
 enabled = true
+subject = "A sign-in method was removed from your account"
 
 [auth.email.notification.mfa_factor_enrolled]
 enabled = true
+subject = "A new verification method was added to your account"
 
 [auth.email.notification.mfa_factor_unenrolled]
 enabled = true
+subject = "A verification method was removed from your account"
 
 [auth.email.notification.password_changed]
 enabled = true
+subject = "Your password was changed"
 
 [auth.email.notification.phone_changed]
 enabled = true
+subject = "Your phone number was changed"
 
 # Use a production-ready SMTP server
 # [auth.email.smtp]
