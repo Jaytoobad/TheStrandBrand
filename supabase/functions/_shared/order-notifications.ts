@@ -82,11 +82,11 @@ function toE164Ghana(phone) {
 }
 
 async function sendOrderEmail(order, items) {
-  const apiKey = Deno.env.get('RESEND_API_KEY');
+  const apiKey = Deno.env.get('BREVO_API_KEY');
   const from = Deno.env.get('ORDER_NOTIFICATION_FROM_EMAIL');
   if (!apiKey || !from) {
-    console.warn('Order email skipped. Configure RESEND_API_KEY and ORDER_NOTIFICATION_FROM_EMAIL.');
-    await reportNotificationError('RESEND secrets not set — order confirmation email was skipped.', { order_number: order.order_number });
+    console.warn('Order email skipped. Configure BREVO_API_KEY and ORDER_NOTIFICATION_FROM_EMAIL.');
+    await reportNotificationError('BREVO secrets not set — order confirmation email was skipped.', { order_number: order.order_number });
     return;
   }
 
@@ -100,21 +100,29 @@ async function sendOrderEmail(order, items) {
   const trackLink = siteUrl ? '<p><a href="' + escapeHtml(siteUrl) + '/track-order">Track your order</a></p>' : '';
   const html = '<p>Hello ' + customerName + ',</p><p>Your payment is confirmed and we have started preparing your custom made order.</p><p><strong>Order ' + orderNumber + '</strong></p><ul>' + itemRows + '</ul><p>Please allow 7-10 days for your order to be processed and prepared for dispatch. Delivery takes an additional 2\u20133 days.</p><p>Order total: <strong>GH\u20b5' + Number(order.total).toFixed(2) + '</strong></p>' + trackLink + '<p>Thank you for choosing TheStrandBrand.</p>';
 
-  const response = await fetch('https://api.resend.com/emails', {
+  // ORDER_NOTIFICATION_FROM_EMAIL may be "Name <email@domain>" — Brevo needs
+  // the sender split into separate name/email fields.
+  const angleMatch = /^([^<]*)<\s*([^>]+)\s*>$/.exec(from.trim());
+  const senderEmail = (angleMatch ? angleMatch[2] : from).trim();
+  const senderName = angleMatch ? angleMatch[1].trim() : '';
+
+  const response = await fetch('https://api.brevo.com/v3/smtpEmail', {
     method: 'POST',
     headers: {
-      Authorization: 'Bearer ' + apiKey,
+      'api-key': apiKey,
       'Content-Type': 'application/json',
-      'Idempotency-Key': 'order-confirmation-' + order.id,
     },
     body: JSON.stringify({
-      from,
-      to: [order.customer_email],
+      sender: senderName ? { email: senderEmail, name: senderName } : { email: senderEmail },
+      to: [{ email: order.customer_email }],
       subject: 'Order ' + order.order_number + ' confirmed',
       html,
     }),
   });
-  if (!response.ok) throw new Error('Order email provider returned ' + response.status + '.');
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error('Brevo email provider returned ' + response.status + ': ' + detail.slice(0, 200));
+  }
 }
 
 async function sendSms(to, message) {
