@@ -3,13 +3,13 @@
 // All secrets come from environment variables; this file only defines defaults and structure.
 
 export const CONFIG = {
-  // Kill switch - if false, agent does nothing
-  enabled: process.env.SITE_AGENT_ENABLED !== 'false',
+  // Kill switch - if false, agent does nothing (default: false for safety)
+  enabled: process.env.SITE_AGENT_ENABLED === 'true',
 
-  // If false, agent only diagnoses and alerts (never auto-fixes)
+  // If false, agent only diagnoses and alerts (never auto-fixes) (default: false)
   autoFixEnabled: process.env.AUTO_FIX_ENABLED === 'true',
 
-  // If true, agent can auto-fix protected areas (payments, orders, auth, secrets, migrations)
+  // If true, agent can auto-fix protected areas (payments, orders, auth, secrets, migrations) (default: false)
   autoFixProtectedAreas: process.env.AUTO_FIX_PROTECTED_AREAS === 'true',
 
   // Health check targets (relative to SITE_URL)
@@ -63,6 +63,13 @@ export const CONFIG = {
     mainBranch: 'main',
     deployToken: process.env.DEPLOY_TOKEN || '', // Vercel/Netlify deploy hook or similar
     rollbackToken: process.env.ROLLBACK_TOKEN || '',
+  },
+
+  // Vercel configuration for rollback
+  vercel: {
+    token: process.env.VERCEL_TOKEN || '',
+    projectId: process.env.VERCEL_PROJECT_ID || '',
+    orgId: process.env.VERCEL_ORG_ID || '',
   },
 
   // AI configuration (for analysis)

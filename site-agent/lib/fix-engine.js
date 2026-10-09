@@ -6,10 +6,11 @@ import fs from 'fs';
 import path from 'path';
 
 export class FixEngine {
-  constructor({ config, stateManager, analyzer }) {
+  constructor({ config, stateManager, analyzer, healthChecker = null }) {
     this.config = config;
     this.state = stateManager;
     this.analyzer = analyzer;
+    this.healthChecker = healthChecker;
   }
 
   async executeFix(incident, analysis) {
@@ -47,13 +48,11 @@ export class FixEngine {
   async rollback(incident) {
     console.log(`[${incident.id}] Executing rollback...`);
 
-    if (!this.config.git.rollbackToken) {
-      throw new Error('ROLLBACK_TOKEN not configured');
+    if (!this.config.vercel.token || !this.config.vercel.projectId || !this.config.vercel.orgId) {
+      throw new Error('VERCEL_TOKEN, VERCEL_PROJECT_ID, and VERCEL_ORG_ID must be configured for rollback');
     }
 
     try {
-      // Trigger rollback via deploy platform (Vercel/Netlify)
-      // This is a placeholder - would call actual rollback API
       const rollbackResult = await this.triggerRollback();
 
       this.state.updateIncident(incident.id, {
@@ -62,6 +61,14 @@ export class FixEngine {
         fixApplied: 'rollback',
       });
 
+      // Verify fix with health checks
+      if (this.healthChecker) {
+        const verification = await this.verifyFix(incident);
+        if (!verification.healthy) {
+          throw new Error('Rollback succeeded but health checks failed - site still unhealthy');
+        }
+      }
+
       return { success: true, action: 'rollback', result: rollbackResult };
     } catch (e) {
       throw new Error(`Rollback failed: ${e.message}`);
@@ -69,10 +76,55 @@ export class FixEngine {
   }
 
   async triggerRollback() {
-    // Placeholder for actual rollback API call
-    // Would call Vercel/Netlify rollback endpoint
-    console.log('Rollback triggered (placeholder)');
-    return { success: true, method: 'placeholder', message: 'Rollback API would be called here' };
+    const { token, projectId, orgId } = this.config.vercel;
+    
+    // Get the latest READY production deployment
+    const deploymentsUrl = `https://api.vercel.com/v6/deployments?projectId=${projectId}&target=production&state=READY&limit=10`;
+    const deploymentsRes = await fetch(deploymentsUrl, {
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    
+    if (!deploymentsRes.ok) {
+      const err = await deploymentsRes.text();
+      throw new Error(`Failed to list deployments: ${deploymentsRes.status} ${err}`);
+    }
+    
+    const deploymentsData = await deploymentsRes.json();
+    const deployments = deploymentsData.deployments || deploymentsData;
+    
+    if (!deployments.length) {
+      throw new Error('No READY production deployments found to rollback to');
+    }
+    
+    // Find the previous deployment (not the current one if possible)
+    // Sort by createdAt descending, skip the first (current), use the second
+    const sorted = deployments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const targetDeployment = sorted[1] || sorted[0];
+    
+    if (!targetDeployment) {
+      throw new Error('No suitable deployment found for rollback');
+    }
+    
+    console.log(`[Rollback] Promoting deployment ${targetDeployment.uid} (created: ${targetDeployment.createdAt})`);
+    
+    // Promote the deployment to production
+    const promoteUrl = `https://api.vercel.com/v13/deployments/${targetDeployment.uid}/promote`;
+    const promoteRes = await fetch(promoteUrl, {
+      method: 'POST',
+      headers: { 
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ target: 'production' }),
+    });
+    
+    if (!promoteRes.ok) {
+      const err = await promoteRes.text();
+      throw new Error(`Failed to promote deployment: ${promoteRes.status} ${err}`);
+    }
+    
+    const result = await promoteRes.json();
+    return { success: true, method: 'vercel-promote', deploymentId: targetDeployment.uid, result };
   }
 
   async applyCodeFix(incident, analysis) {
@@ -269,9 +321,15 @@ describe('Incident ${incident.id} regression', () => {
 
   async verifyFix(incident) {
     console.log(`[${incident.id}] Verifying fix with health checks...`);
-    // Would re-run health checks here
-    // For now, return success placeholder
-    return { success: true, healthy: true };
+    if (!this.healthChecker) {
+      console.warn(`[${incident.id}] No health checker available, skipping verification`);
+      return { success: true, healthy: true, note: 'No health checker configured' };
+    }
+    const results = await this.healthChecker.runHealthChecks();
+    const summary = this.healthChecker.getSummary();
+    const healthy = summary.criticalFailed === 0;
+    console.log(`[${incident.id}] Health check: ${summary.passed}/${summary.total} passed, ${summary.criticalFailed} critical failures`);
+    return { success: true, healthy, summary };
   }
 }
 

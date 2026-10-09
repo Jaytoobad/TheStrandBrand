@@ -155,5 +155,5 @@ function createEmailSender(config) {
   return new BrevoEmailSender({ apiKey, fromEmail, fromName, adminEmails, dryRun });
 }
 
-export { BrevoEmailSender, createEmailSender, maskEmail, formatAccraTime };
+export { createEmailSender, maskEmail, formatAccraTime };
 export default { BrevoEmailSender, createEmailSender };

@@ -107,7 +107,8 @@ describe('SasuSyncSmsAdapter', () => {
       text: async () => JSON.stringify({
         success: true,
         balance: { deducted: 1, remaining: 1649 },
-        data: { recipients_count: 1, status: 'queued', job_id: 'job-123' },
+        data: { recipients_count: 1, status: 'queued', task_id: 'job-123' },
+        task_id: 'job-123',
       }),
     });
 

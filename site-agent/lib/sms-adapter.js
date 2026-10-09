@@ -45,7 +45,7 @@ function validateSenderId(senderId) {
 }
 
 export class SasuSyncSmsAdapter extends SmsAdapter {
-  constructor({ apiKey, senderId, baseUrl = 'https://sms.sasusync.com/api/v1', lowBalanceThreshold = 50, adminPhones = [], emailAlertFn = null }) {
+  constructor({ apiKey, senderId, baseUrl = 'https://sms.sasusync.com/api/v1', lowBalanceThreshold = 50, adminPhones = [], emailAlertFn = null, debug = false }) {
     super();
     if (!apiKey) throw new Error('SASUSYNC_API_KEY is required');
     const senderValidation = validateSenderId(senderId);
@@ -60,6 +60,7 @@ export class SasuSyncSmsAdapter extends SmsAdapter {
     this.emailAlertFn = emailAlertFn;
     this.lowBalanceAlertedToday = false;
     this.lastBalanceAlertDate = null;
+    this.debug = debug;
   }
 
   async sendWithRetry({ to, message, metadata = {} }, maxRetries = 3) {
@@ -98,6 +99,19 @@ export class SasuSyncSmsAdapter extends SmsAdapter {
           data = { raw: responseText };
         }
 
+        if (this.debug) {
+          const keys = Object.keys(data).map(k => `${k}:${typeof data[k]}`);
+          console.log(`[SasuSync DEBUG] response keys: ${keys.join(', ')}`);
+          if (data.data) {
+            const subKeys = Object.keys(data.data).map(k => `${k}:${typeof data.data[k]}`);
+            console.log(`[SasuSync DEBUG] data keys: ${subKeys.join(', ')}`);
+          }
+          if (data.balance) {
+            const balKeys = Object.keys(data.balance).map(k => `${k}:${typeof data.balance[k]}`);
+            console.log(`[SasuSync DEBUG] balance keys: ${balKeys.join(', ')}`);
+          }
+        }
+
         if (!response.ok) {
           throw new Error(`HTTP ${response.status}: ${JSON.stringify(data)}`);
         }
@@ -118,8 +132,8 @@ export class SasuSyncSmsAdapter extends SmsAdapter {
           maskedTo: maskNumber(formattedTo),
           provider: 'sasusync',
           metadata,
-          jobId: data.data?.job_id,
-          status: data.data?.status,
+          jobId: data.data?.task_id ?? data.task_id,
+          status: data.data?.status ?? data.status,
           balanceRemaining: remaining,
           response: data,
         };
@@ -214,6 +228,7 @@ export function createSmsAdapter(config) {
       lowBalanceThreshold: config.sms.lowBalanceThreshold,
       adminPhones: [config.sms.adminPhone, config.sms.alternateAdminPhone].filter(Boolean),
       emailAlertFn: config.sms.emailAlertFn,
+      debug: config.sms.debug === true,
     });
   }
   return new DryRunSmsAdapter();
