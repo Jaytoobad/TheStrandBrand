@@ -25,10 +25,11 @@ export class StateManager {
 
   getDefaultState() {
     return {
-      incidents: {}, // incidentId -> { id, status, createdAt, updatedAt, smsSent: { admin: [], customer: { down: [], fixed: [] } } }
-      dailyCounters: {}, // date -> { smsCount, aiCostUsd, incidentsCount }
-      failureCounts: {}, // checkName -> consecutive failure count
+      incidents: {},
+      dailyCounters: {},
+      failureCounts: {},
       lastCleanup: new Date().toISOString(),
+      rollbacks: [], // { incidentId, deploymentId, timestamp }
     };
   }
 
@@ -152,6 +153,18 @@ export class StateManager {
 
   checkAiCallCap(cap) {
     return this.getAiCallsToday() < cap;
+  }
+
+  // Rollback tracking
+  recordRollback(incidentId, deploymentId) {
+    const now = new Date().toISOString();
+    this.state.rollbacks.push({ incidentId, deploymentId, timestamp: now });
+    this.save();
+  }
+
+  getRecentRollbacks(hours = 1) {
+    const cutoff = new Date(Date.now() - hours * 60 * 60 * 1000);
+    return this.state.rollbacks.filter(r => new Date(r.timestamp) > cutoff);
   }
 }
 

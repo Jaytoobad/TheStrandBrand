@@ -57,11 +57,19 @@ export const CONFIG = {
     dryRun: process.env.EMAIL_DRY_RUN === 'true',
   },
 
+  // Vercel configuration (for rollback and deployment)
+  vercel: {
+    token: process.env.VERCEL_TOKEN || '',
+    projectId: process.env.VERCEL_PROJECT_ID || '',
+    orgId: process.env.VERCEL_ORG_ID || '',
+    rollbackWindowMinutes: parseInt(process.env.VERCEL_ROLLBACK_WINDOW_MINUTES || '60', 10),
+  },
+
   // Git/deploy configuration
   git: {
     repoUrl: process.env.GIT_REPO_URL || 'https://github.com/Jaytoobad/TheStrandBrand.git',
     mainBranch: 'main',
-    deployToken: process.env.DEPLOY_TOKEN || '', // Vercel/Netlify deploy hook or similar
+    deployToken: process.env.DEPLOY_TOKEN || '',
     rollbackToken: process.env.ROLLBACK_TOKEN || '',
   },
 
