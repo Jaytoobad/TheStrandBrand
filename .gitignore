@@ -26,3 +26,7 @@ skills-lock.json
 
 # Error triage cursor — local only, not committed
 .error-triage-cursor.json
+
+# Site reliability agent runtime state (written by simulate.js / the agent)
+site-agent/simulation-state.json
+site-agent/state.json

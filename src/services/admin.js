@@ -334,11 +334,44 @@ export async function deleteUnpaidOrders() {
 
 // --- Customers ---
 export async function fetchAllCustomers() {
-  const { data: customers, error } = await supabase.from('profiles').select('*').eq('role', 'customer').order('created_at', { ascending: false });
-  if (error) throw error;
+  // Get all customer-role profiles
+  const { data: customerProfiles, error: custErr } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('role', 'customer')
+    .order('created_at', { ascending: false });
+  if (custErr) throw custErr;
+
+  // Get all profiles that have at least one order (regardless of role)
+  const { data: orderUserIds, error: orderErr } = await supabase
+    .from('orders')
+    .select('user_id')
+    .not('user_id', 'is', null);
+  if (orderErr) throw orderErr;
+
+  const userIdsWithOrders = [...new Set((orderUserIds || []).map((o) => o.user_id))];
+  const missingIds = userIdsWithOrders.filter((id) => !(customerProfiles || []).some((c) => c.id === id));
+
+  let extraProfiles = [];
+  if (missingIds.length) {
+    const { data: extra, error: extraErr } = await supabase
+      .from('profiles')
+      .select('*')
+      .in('id', missingIds);
+    if (extraErr) throw extraErr;
+    extraProfiles = extra || [];
+  }
+
+  const allProfiles = [...(customerProfiles || []), ...extraProfiles].sort(
+    (a, b) => new Date(b.created_at) - new Date(a.created_at)
+  );
 
   // Only paid orders count towards "Total spent" (abandoned checkouts don't).
-  const { data: orders } = await supabase.from('orders').select('user_id, total').not('user_id', 'is', null).eq('payment_status', 'paid');
+  const { data: orders } = await supabase
+    .from('orders')
+    .select('user_id, total')
+    .not('user_id', 'is', null)
+    .eq('payment_status', 'paid');
   const statsByUser = {};
   (orders || []).forEach((o) => {
     if (!statsByUser[o.user_id]) statsByUser[o.user_id] = { count: 0, total: 0 };
@@ -346,7 +379,11 @@ export async function fetchAllCustomers() {
     statsByUser[o.user_id].total += Number(o.total);
   });
 
-  return customers.map((c) => ({ ...c, orderCount: statsByUser[c.id]?.count || 0, totalSpent: statsByUser[c.id]?.total || 0 }));
+  return allProfiles.map((c) => ({
+    ...c,
+    orderCount: statsByUser[c.id]?.count || 0,
+    totalSpent: statsByUser[c.id]?.total || 0,
+  }));
 }
 
 // --- Reviews ---
