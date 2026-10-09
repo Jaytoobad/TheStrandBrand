@@ -43,9 +43,14 @@ function getCorsHeaders(req: Request) {
       const isProduction = hostname === configuredHostname || hostname === `www.${configuredHostname}`.replace(/^www\./, '');
       
       // Allow specific Vercel preview deployments for this project
-      // Pattern: thestrandbrand-<branch>-<sha>.vercel.app or thestrandbrand-git-<branch>-<user>.vercel.app
-      const isVercelPreview = hostname.endsWith('.vercel.app') && 
-        (hostname.startsWith('thestrandbrand-') || hostname.startsWith('thestrandbrand-git-'));
+      // Pattern: <VERCEL_TEAM_SLUG>-<branch>-<sha>.vercel.app or <VERCEL_TEAM_SLUG>-git-<branch>-<user>.vercel.app
+      // Requires VERCEL_TEAM_SLUG env var; if not set, NO preview origins are allowed.
+      // Anchored regex prevents subdomain confusion (e.g. thestrandbrand-evil.vercel.app)
+      // Only HTTPS allowed for preview deployments.
+      const vercelTeamSlug = Deno.env.get('VERCEL_TEAM_SLUG');
+      const isVercelPreview = vercelTeamSlug && protocol === 'https:'
+        ? new RegExp(`^${vercelTeamSlug}-(git-)?[a-z0-9-]+-[a-z0-9]+\\.vercel\\.app$`).test(hostname)
+        : false;
       
       if (isLocal || isProduction || isVercelPreview) {
         allowOrigin = origin;

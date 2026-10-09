@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-function createOriginChecker(configuredUrl: string) {
+function createOriginChecker(configuredUrl: string, vercelTeamSlug?: string) {
   const configured = configuredUrl.replace(/\/$/, '');
   const configuredHostname = configured ? new URL(configured).hostname : 'thestrandbrand.com';
   // Normalize: remove www. prefix if present
@@ -32,9 +32,12 @@ function createOriginChecker(configuredUrl: string) {
   
   const isVercelPreview = (origin: string) => {
     try {
-      const { hostname } = new URL(origin);
-      return hostname.endsWith('.vercel.app') && 
-        (hostname.startsWith('thestrandbrand-') || hostname.startsWith('thestrandbrand-git-'));
+      const { protocol, hostname } = new URL(origin);
+      // Anchored regex: <VERCEL_TEAM_SLUG>-<branch>-<sha>.vercel.app or <VERCEL_TEAM_SLUG>-git-<branch>-<user>.vercel.app
+      // Requires VERCEL_TEAM_SLUG env var; if not set, NO preview origins are allowed.
+      // Only HTTPS allowed for preview deployments.
+      if (!vercelTeamSlug || protocol !== 'https:') return false;
+      return new RegExp(`^${vercelTeamSlug}-(git-)?[a-z0-9-]+-[a-z0-9]+\\.vercel\\.app$`).test(hostname);
     } catch {
       return false;
     }
@@ -48,7 +51,7 @@ function createOriginChecker(configuredUrl: string) {
 }
 
 describe('CORS Configuration', () => {
-  const { isLocal, isProduction, isVercelPreview, isAllowed } = createOriginChecker('https://thestrandbrand.com');
+  const { isLocal, isProduction, isVercelPreview, isAllowed } = createOriginChecker('https://thestrandbrand.com', 'thestrandbrand');
 
   describe('Localhost (development)', () => {
     it('allows http://localhost', () => {
@@ -93,6 +96,9 @@ describe('CORS Configuration', () => {
     it('allows thestrandbrand-main-abc123.vercel.app', () => {
       expect(isVercelPreview('https://thestrandbrand-main-abc123.vercel.app')).toBe(true);
     });
+    it('rejects thestrandbrand-evil.vercel.app (subdomain confusion - missing branch/sha)', () => {
+      expect(isVercelPreview('https://thestrandbrand-evil.vercel.app')).toBe(false);
+    });
     it('rejects other-project.vercel.app', () => {
       expect(isVercelPreview('https://other-project.vercel.app')).toBe(false);
     });
@@ -101,6 +107,22 @@ describe('CORS Configuration', () => {
     });
     it('rejects netlify.app', () => {
       expect(isVercelPreview('https://thestrandbrand.netlify.app')).toBe(false);
+    });
+    it('rejects thestrandbrand-x.vercel.app.evil.com (host spoofing)', () => {
+      expect(isVercelPreview('https://thestrandbrand-x.vercel.app.evil.com')).toBe(false);
+    });
+    it('rejects http://thestrandbrand-main-abc123.vercel.app (non-https)', () => {
+      expect(isVercelPreview('http://thestrandbrand-main-abc123.vercel.app')).toBe(false);
+    });
+  });
+
+  describe('Vercel preview WITHOUT VERCEL_TEAM_SLUG', () => {
+    const { isVercelPreview: isVercelPreviewNoTeam, isAllowed: isAllowedNoTeam } = createOriginChecker('https://thestrandbrand.com', undefined);
+    
+    it('rejects all vercel.app origins when VERCEL_TEAM_SLUG not set', () => {
+      expect(isVercelPreviewNoTeam('https://thestrandbrand-git-main-user.vercel.app')).toBe(false);
+      expect(isVercelPreviewNoTeam('https://thestrandbrand-main-abc123.vercel.app')).toBe(false);
+      expect(isAllowedNoTeam('https://thestrandbrand-git-main-user.vercel.app')).toBe(false);
     });
   });
 
@@ -125,6 +147,15 @@ describe('CORS Configuration', () => {
     });
     it('rejects unknown domain', () => {
       expect(isAllowed('https://evil.com')).toBe(false);
+    });
+    it('rejects thestrandbrand-evil.vercel.app', () => {
+      expect(isAllowed('https://thestrandbrand-evil.vercel.app')).toBe(false);
+    });
+    it('rejects thestrandbrand-x.vercel.app.evil.com', () => {
+      expect(isAllowed('https://thestrandbrand-x.vercel.app.evil.com')).toBe(false);
+    });
+    it('rejects http:// vercel preview', () => {
+      expect(isAllowed('http://thestrandbrand-main-abc123.vercel.app')).toBe(false);
     });
   });
 });
