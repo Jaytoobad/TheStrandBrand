@@ -34,6 +34,7 @@ export default function AdminCustomers() {
                 <td className="cell-primary">
                   {c.first_name} {c.last_name}
                   {c.role !== 'customer' && <span className="role-badge staff">Staff</span>}
+                  {c.isGuest && <span className="role-badge guest">Guest</span>}
                 </td>
                 <td data-label="Email"><a href={`mailto:${c.email}`}>{c.email}</a></td>
                 <td data-label="Phone">{c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : '—'}</td>

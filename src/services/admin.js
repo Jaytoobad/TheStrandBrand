@@ -366,6 +366,41 @@ export async function fetchAllCustomers() {
     (a, b) => new Date(b.created_at) - new Date(a.created_at)
   );
 
+  // Map registered emails (lowercase) to profile IDs for deduplication
+  const registeredEmailMap = new Map();
+  allProfiles.forEach((p) => {
+    if (p.email) registeredEmailMap.set(p.email.toLowerCase(), p.id);
+  });
+
+  // Get guest orders (no user_id) with paid status
+  const { data: guestOrders, error: guestErr } = await supabase
+    .from('orders')
+    .select('customer_email, customer_name, customer_phone, total')
+    .is('user_id', null)
+    .eq('payment_status', 'paid');
+  if (guestErr) throw guestErr;
+
+  // Group guest orders by email (case-insensitive)
+  const guestStatsByEmail = {};
+  (guestOrders || []).forEach((o) => {
+    const emailKey = (o.customer_email || '').toLowerCase();
+    if (!emailKey) return;
+    // Skip if this email belongs to a registered user
+    if (registeredEmailMap.has(emailKey)) return;
+    if (!guestStatsByEmail[emailKey]) {
+      guestStatsByEmail[emailKey] = {
+        count: 0,
+        total: 0,
+        name: o.customer_name || '',
+        phone: o.customer_phone || '',
+        email: o.customer_email,
+        firstOrderDate: o.created_at,
+      };
+    }
+    guestStatsByEmail[emailKey].count += 1;
+    guestStatsByEmail[emailKey].total += Number(o.total);
+  });
+
   // Only paid orders count towards "Total spent" (abandoned checkouts don't).
   const { data: orders } = await supabase
     .from('orders')
@@ -379,11 +414,29 @@ export async function fetchAllCustomers() {
     statsByUser[o.user_id].total += Number(o.total);
   });
 
-  return allProfiles.map((c) => ({
+  const registeredCustomers = allProfiles.map((c) => ({
     ...c,
     orderCount: statsByUser[c.id]?.count || 0,
     totalSpent: statsByUser[c.id]?.total || 0,
+    isGuest: false,
   }));
+
+  const guestCustomers = Object.entries(guestStatsByEmail).map(([emailKey, g]) => ({
+    id: `guest-${emailKey}`,
+    email: g.email,
+    first_name: g.name.split(' ')[0] || '',
+    last_name: g.name.split(' ').slice(1).join(' ') || '',
+    phone: g.phone,
+    created_at: g.firstOrderDate || new Date().toISOString(),
+    orderCount: g.count,
+    totalSpent: g.total,
+    role: 'customer',
+    isGuest: true,
+  }));
+
+  return [...guestCustomers, ...registeredCustomers].sort(
+    (a, b) => new Date(b.created_at) - new Date(a.created_at)
+  );
 }
 
 // --- Reviews ---

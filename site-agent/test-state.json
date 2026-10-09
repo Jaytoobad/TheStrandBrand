@@ -1,0 +1,14 @@
+{
+  "incidents": {},
+  "dailyCounters": {
+    "2026-10-09": {
+      "smsCount": 0,
+      "aiCostUsd": 0,
+      "incidentsCount": 5
+    }
+  },
+  "failureCounts": {
+    "home": 0
+  },
+  "lastCleanup": "2026-10-09T12:08:43.867Z"
+}
