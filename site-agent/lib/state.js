@@ -139,6 +139,20 @@ export class StateManager {
   checkAiCostCap(capUsd) {
     return this.getAiCostToday() < capUsd;
   }
+
+  // Hard cap on the number of AI analysis calls per day, independent of cost.
+  // A free-tier model that errors out on every call would otherwise spin forever.
+  incrementAiCall() {
+    this.incrementDailyCounter('aiCalls');
+  }
+
+  getAiCallsToday() {
+    return this.getDailyCounter('aiCalls');
+  }
+
+  checkAiCallCap(cap) {
+    return this.getAiCallsToday() < cap;
+  }
 }
 
 export default StateManager;

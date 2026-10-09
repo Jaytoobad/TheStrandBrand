@@ -168,4 +168,55 @@ describe('SiteReliabilityAgent - Integration', () => {
       expect(incident.analysis?.method).toBe('rule-based');
     }
   });
+
+  it('respects the AI daily call cap', async () => {
+    const configWithAI = {
+      ...config,
+      ai: { ...config.ai, apiKey: 'test-key', dailyCallCap: 0 },
+    };
+    const agentWithAI = new SiteReliabilityAgent({ config: configWithAI });
+
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+    await agentWithAI.runOnce();
+    await agentWithAI.runOnce();
+    await agentWithAI.runOnce();
+
+    const freshStateManager = new StateManager({ stateFile: config.paths.stateFile });
+    const incidents = freshStateManager.getRecentIncidents(10);
+    expect(incidents.length).toBe(2);
+    // Zero-cap means AI is never consulted, so every analysis is rule-based.
+    for (const incident of incidents) {
+      expect(incident.analysis?.method).toBe('rule-based');
+    }
+    // And the AI endpoint must never have been hit.
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining('chat/completions'),
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
+
+  it('falls back to rule-based when the AI endpoint returns non-JSON', async () => {
+    const configWithAI = { ...config, ai: { ...config.ai, apiKey: 'test-key' } };
+    const agentWithAI = new SiteReliabilityAgent({ config: configWithAI });
+
+    global.fetch = vi.fn().mockImplementation((url) => {
+      if (url.includes('chat/completions')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ choices: [{ message: { content: 'not json at all' } }] }),
+        });
+      }
+      return Promise.resolve({ ok: false, status: 500 });
+    });
+    await agentWithAI.runOnce();
+    await agentWithAI.runOnce();
+    await agentWithAI.runOnce();
+
+    const freshStateManager = new StateManager({ stateFile: config.paths.stateFile });
+    const incidents = freshStateManager.getRecentIncidents(10);
+    expect(incidents.length).toBe(2);
+    for (const incident of incidents) {
+      expect(incident.analysis?.method).toBe('rule-based');
+    }
+  });
 });

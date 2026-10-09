@@ -5,7 +5,11 @@ export class Analyzer {
   constructor({ config, stateManager }) {
     this.config = config;
     this.state = stateManager;
-    this.aiEnabled = !!config.ai.apiKey;
+    // `enabled` defaults to true (matching config.js, where the only way to
+    // disable is an explicit AI_ENABLED=false). A missing key still disables
+    // analysis, because there is nothing to call.
+    this.aiEnabled = config.ai.enabled !== false && !!config.ai.apiKey;
+    this.callTimestamps = [];
   }
 
   async analyze(incident) {
@@ -16,14 +20,35 @@ export class Analyzer {
     const protectedArea = this.isProtectedArea(evidence);
     this.state.updateIncident(incident.id, { protectedArea });
 
-    // If no AI, do rule-based analysis
+    // If AI is not enabled or has no key, do rule-based analysis
     if (!this.aiEnabled) {
       return this.ruleBasedAnalysis(incident, evidence);
     }
 
-    // Check AI cost cap
-    if (!this.state.checkAiCostCap(this.config.ai.dailyCostCapUsd)) {
+    // Check AI cost cap (0 = no cap, for free tiers)
+    const costCap = this.config.ai.dailyCostCapUsd;
+    if (costCap > 0 && !this.state.checkAiCostCap(costCap)) {
       console.warn('AI daily cost cap reached, falling back to rule-based analysis');
+      return this.ruleBasedAnalysis(incident, evidence);
+    }
+
+    // Hard cap on AI calls per day. A cap that is absent means "no cap" (the
+    // default of 100 in config.js covers the normal case), but an explicit
+    // non-positive cap means "AI disabled via the cap" — which is the only way
+    // to express "never consult AI" without flipping the enabled flag.
+    const callCap = this.config.ai.dailyCallCap;
+    if (callCap != null && callCap <= 0 && !this.state.checkAiCallCap(0)) {
+      console.warn('AI daily call cap reached, falling back to rule-based analysis');
+      return this.ruleBasedAnalysis(incident, evidence);
+    }
+    if (callCap != null && callCap > 0 && !this.state.checkAiCallCap(callCap)) {
+      console.warn('AI daily call cap reached, falling back to rule-based analysis');
+      return this.ruleBasedAnalysis(incident, evidence);
+    }
+
+    // Rate limit: requestsPerMinute
+    if (!this.checkRateLimit()) {
+      console.warn('AI request rate limit reached, falling back to rule-based analysis');
       return this.ruleBasedAnalysis(incident, evidence);
     }
 
@@ -31,11 +56,25 @@ export class Analyzer {
       const analysis = await this.aiAnalysis(incident, evidence);
       // Estimate cost (rough: ~$0.001 per 1k tokens for gpt-4o-mini)
       this.state.addAiCost(0.002);
+      this.state.incrementAiCall();
       return analysis;
     } catch (e) {
       console.error('AI analysis failed, falling back to rule-based:', e.message);
       return this.ruleBasedAnalysis(incident, evidence);
     }
+  }
+
+  // Enforce requestsPerMinute by rejecting calls that arrive too close together.
+  // A sliding window over the last minute, so bursts are smoothed but sustained
+  // traffic is still capped.
+  checkRateLimit() {
+    const rpm = this.config.ai.requestsPerMinute;
+    if (rpm <= 0) return true;
+    const now = Date.now();
+    this.callTimestamps = this.callTimestamps.filter((t) => now - t < 60000);
+    if (this.callTimestamps.length >= rpm) return false;
+    this.callTimestamps.push(now);
+    return true;
   }
 
   async gatherEvidence(incident) {
@@ -192,32 +231,81 @@ export class Analyzer {
     const safeEvidence = this.sanitizeForPrompt(evidence);
 
     const prompt = this.buildAnalysisPrompt(incident, safeEvidence);
+    const provider = this.config.ai.provider;
+    const model = this.resolveModel(provider);
+    const endpoint = this.resolveEndpoint(provider);
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${this.config.ai.apiKey}`,
         'Content-Type': 'application/json',
+        ...(provider === 'anthropic'
+          ? { 'anthropic-version': '2023-06-01' }
+          : {}),
       },
-      body: JSON.stringify({
-        model: this.config.ai.model,
-        messages: [
-          { role: 'system', content: this.getSystemPrompt() },
-          { role: 'user', content: prompt },
-        ],
-        max_tokens: this.config.ai.maxTokensPerRequest,
-        temperature: 0.1,
-      }),
+      body: JSON.stringify(this.buildRequest(provider, model, prompt)),
     });
 
     if (!response.ok) {
-      throw new Error(`AI API error: ${response.status} ${await response.text()}`);
+      const body = await (response.text ? response.text() : Promise.resolve(''));
+      throw new Error(`AI API error: ${response.status} ${body}`);
     }
 
     const data = await response.json();
-    const content = data.choices[0]?.message?.content || '';
+    const content = this.extractContent(provider, data);
+    if (!content) {
+      throw new Error('AI API returned no content');
+    }
 
     return this.parseAiResponse(content, incident, evidence);
+  }
+
+  // Pick the model: explicit config wins, otherwise the provider default.
+  resolveModel(provider) {
+    if (this.config.ai.model) return this.config.ai.model;
+    const defaults = this.config.ai[provider];
+    return defaults ? defaults.defaultModel : 'gpt-4o-mini';
+  }
+
+  // Pick the endpoint: explicit config wins, otherwise the provider default.
+  resolveEndpoint(provider) {
+    const defaults = this.config.ai[provider];
+    return (defaults ? defaults.baseUrl : 'https://api.openai.com/v1') + '/chat/completions';
+  }
+
+  // Provider payloads differ: Anthropic uses max_tokens at top level and
+  // system as a separate field, OpenAI/Gemini-compatible use messages.
+  buildRequest(provider, model, prompt) {
+    const systemPrompt = this.getSystemPrompt();
+    if (provider === 'anthropic') {
+      return {
+        model,
+        max_tokens: this.config.ai.maxTokensPerRequest,
+        temperature: 0.1,
+        system: systemPrompt,
+        messages: [{ role: 'user', content: prompt }],
+      };
+    }
+    return {
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: prompt },
+      ],
+      max_tokens: this.config.ai.maxTokensPerRequest,
+      temperature: 0.1,
+    };
+  }
+
+  // Extract the text content from a provider response. The shape differs:
+  // OpenAI/Gemini -> choices[0].message.content, Anthropic -> content[0].text.
+  extractContent(provider, data) {
+    if (provider === 'anthropic') {
+      const block = (data.content || [])[0];
+      return block && block.type === 'text' ? block.text : '';
+    }
+    return data.choices?.[0]?.message?.content || '';
   }
 
   sanitizeForPrompt(obj) {

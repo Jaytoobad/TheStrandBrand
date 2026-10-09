@@ -25,6 +25,149 @@ describe('Analyzer', () => {
     analyzer = new Analyzer({ config, stateManager });
   });
 
+  describe('constructor', () => {
+    it('is disabled when AI is not enabled', () => {
+      const disabled = new Analyzer({
+        config: { ...config, ai: { ...config.ai, enabled: false, apiKey: 'key' } },
+        stateManager,
+      });
+      expect(disabled.aiEnabled).toBe(false);
+    });
+
+    it('is enabled when enabled flag and key are both set', () => {
+      const enabled = new Analyzer({
+        config: { ...config, ai: { ...config.ai, enabled: true, apiKey: 'key' } },
+        stateManager,
+      });
+      expect(enabled.aiEnabled).toBe(true);
+    });
+
+    it('is disabled when the key is missing even if enabled', () => {
+      const noKey = new Analyzer({
+        config: { ...config, ai: { ...config.ai, enabled: true, apiKey: '' } },
+        stateManager,
+      });
+      expect(noKey.aiEnabled).toBe(false);
+    });
+  });
+
+  describe('resolveModel / resolveEndpoint', () => {
+    it('uses the configured model when set', () => {
+      const a = new Analyzer({
+        config: { ...config, ai: { ...config.ai, model: 'gpt-4o', provider: 'openai' } },
+        stateManager,
+      });
+      expect(a.resolveModel('openai')).toBe('gpt-4o');
+    });
+
+    it('falls back to the provider default when model is empty', () => {
+      const a = new Analyzer({
+        config: {
+          ...config,
+          ai: {
+            ...config.ai,
+            model: '',
+            provider: 'anthropic',
+            anthropic: { defaultModel: 'claude-3-haiku-20240307', baseUrl: 'https://api.anthropic.com/v1' },
+          },
+        },
+        stateManager,
+      });
+      expect(a.resolveModel('anthropic')).toBe('claude-3-haiku-20240307');
+    });
+
+    it('uses the provider base URL for the endpoint', () => {
+      const a = new Analyzer({
+        config: {
+          ...config,
+          ai: {
+            ...config.ai,
+            provider: 'anthropic',
+            anthropic: { defaultModel: 'claude-3-haiku-20240307', baseUrl: 'https://api.anthropic.com/v1' },
+          },
+        },
+        stateManager,
+      });
+      expect(a.resolveEndpoint('anthropic')).toContain('api.anthropic.com');
+    });
+
+    it('falls back to the OpenAI base URL for an unknown provider', () => {
+      const a = new Analyzer({ config, stateManager });
+      expect(a.resolveEndpoint('unknown')).toContain('api.openai.com');
+    });
+  });
+
+  describe('buildRequest / extractContent', () => {
+    it('builds an OpenAI-shaped request', () => {
+      const a = new Analyzer({ config, stateManager });
+      const req = a.buildRequest('openai', 'gpt-4o-mini', 'hello');
+      expect(req.model).toBe('gpt-4o-mini');
+      expect(req.messages[0].role).toBe('system');
+      expect(req.temperature).toBe(0.1);
+    });
+
+    it('builds an Anthropic-shaped request with system at top level', () => {
+      const a = new Analyzer({ config, stateManager });
+      const req = a.buildRequest('anthropic', 'claude-3-haiku-20240307', 'hello');
+      expect(req.system).toBeDefined();
+      expect(req.messages[0].role).toBe('user');
+      expect(req.max_tokens).toBe(4000);
+    });
+
+    it('extracts text from an Anthropic response', () => {
+      const a = new Analyzer({ config, stateManager });
+      const text = a.extractContent('anthropic', {
+        content: [{ type: 'text', text: '{"selected": {}}' }],
+      });
+      expect(text).toContain('{"selected": {}}');
+    });
+
+    it('extracts text from an OpenAI response', () => {
+      const a = new Analyzer({ config, stateManager });
+      const text = a.extractContent('openai', {
+        choices: [{ message: { content: 'payload' } }],
+      });
+      expect(text).toBe('payload');
+    });
+
+    it('returns empty string when content is missing', () => {
+      const a = new Analyzer({ config, stateManager });
+      expect(a.extractContent('openai', {})).toBe('');
+    });
+  });
+
+  describe('checkRateLimit', () => {
+    it('allows calls up to the per-minute cap', () => {
+      const a = new Analyzer({
+        config: { ...config, ai: { ...config.ai, requestsPerMinute: 3 } },
+        stateManager,
+      });
+      expect(a.checkRateLimit()).toBe(true);
+      expect(a.checkRateLimit()).toBe(true);
+      expect(a.checkRateLimit()).toBe(true);
+    });
+
+    it('rejects calls beyond the per-minute cap', () => {
+      const a = new Analyzer({
+        config: { ...config, ai: { ...config.ai, requestsPerMinute: 2 } },
+        stateManager,
+      });
+      expect(a.checkRateLimit()).toBe(true);
+      expect(a.checkRateLimit()).toBe(true);
+      expect(a.checkRateLimit()).toBe(false);
+    });
+
+    it('never blocks when the cap is zero or negative', () => {
+      const a = new Analyzer({
+        config: { ...config, ai: { ...config.ai, requestsPerMinute: 0 } },
+        stateManager,
+      });
+      for (let i = 0; i < 100; i += 1) {
+        expect(a.checkRateLimit()).toBe(true);
+      }
+    });
+  });
+
   describe('ruleBasedAnalysis', () => {
     it('generates candidates for recent deploy', () => {
       const incident = {
