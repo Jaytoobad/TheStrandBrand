@@ -7,10 +7,6 @@ import LoadError from '../components/LoadError';
 export default function AdminCustomers() {
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
-  // This page had no error state at all, unlike every sibling admin list. A
-  // failed read left an unhandled rejection and rendered "No customers found.",
-  // telling the owner the shop had no customers when the request had simply
-  // failed. See AdminOrders.jsx:24-25 for the same trap being handled.
   const [loadError, setLoadError] = useState(false);
 
   function load() {
@@ -35,7 +31,10 @@ export default function AdminCustomers() {
           <tbody>
             {customers.map((c) => (
               <tr key={c.id}>
-                <td className="cell-primary">{c.first_name} {c.last_name}</td>
+                <td className="cell-primary">
+                  {c.first_name} {c.last_name}
+                  {c.role !== 'customer' && <span className="role-badge staff">Staff</span>}
+                </td>
                 <td data-label="Email"><a href={`mailto:${c.email}`}>{c.email}</a></td>
                 <td data-label="Phone">{c.phone ? <a href={`tel:${c.phone}`}>{c.phone}</a> : '—'}</td>
                 <td data-label="Joined">{new Date(c.created_at).toLocaleDateString()}</td>

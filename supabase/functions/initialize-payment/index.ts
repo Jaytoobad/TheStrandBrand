@@ -26,10 +26,43 @@ const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 // carefully control exactly what it's allowed to write below.
 const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': Deno.env.get('PUBLIC_SITE_URL') || 'https://thestrandbrand.com',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-posthog-distinct-id, x-posthog-session-id',
-};
+function getCorsHeaders(req: Request) {
+  const configured = Deno.env.get('PUBLIC_SITE_URL')?.replace(/\/$/, '');
+  const origin = req.headers.get('origin')?.replace(/\/$/, '');
+  let allowOrigin = configured || 'https://thestrandbrand.com';
+
+  if (origin) {
+    try {
+      const { protocol, hostname } = new URL(origin);
+      
+      // Allow localhost (any port) for development
+      const isLocal = protocol === 'http:' && (hostname === 'localhost' || hostname === '127.0.0.1');
+      
+      // Allow production domain with or without www
+      const configuredHostname = configured ? new URL(configured).hostname : 'thestrandbrand.com';
+      const isProduction = hostname === configuredHostname || hostname === `www.${configuredHostname}`.replace(/^www\./, '');
+      
+      // Allow specific Vercel preview deployments for this project
+      // Pattern: thestrandbrand-<branch>-<sha>.vercel.app or thestrandbrand-git-<branch>-<user>.vercel.app
+      const isVercelPreview = hostname.endsWith('.vercel.app') && 
+        (hostname.startsWith('thestrandbrand-') || hostname.startsWith('thestrandbrand-git-'));
+      
+      if (isLocal || isProduction || isVercelPreview) {
+        allowOrigin = origin;
+      }
+    } catch {
+      // Malformed origin, use configured
+    }
+  }
+
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-posthog-distinct-id, x-posthog-session-id',
+    'Access-Control-Allow-Credentials': 'true',
+    'Vary': 'Origin',
+  };
+}
 
 // Where Paystack sends the customer after paying. Without a callback_url,
 // Paystack's hosted page just says "payment successful" and leaves them there.
@@ -103,6 +136,7 @@ function safePaystackUrl(candidate: unknown): string | null {
 }
 
 Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
@@ -115,14 +149,14 @@ Deno.serve(async (req) => {
     // delivery: { region, city, area, digitalAddress, directions, fee }
 
     if (!items?.length || !customer?.email || !delivery?.region || policyAccepted !== true) {
-      return json({ error: 'Missing required checkout information.' }, 400);
+      return json({ error: 'Missing required checkout information.' }, 400, corsHeaders);
     }
 
     // This endpoint is public and unauthenticated, so the shape of the payload
     // is bounded here too. Without a cap, one POST could send thousands of
     // lines and force thousands of sequential database round trips below.
     if (items.length > 50) {
-      return json({ error: 'Your cart has too many separate items. Please contact us on WhatsApp to place a bulk order.' }, 400);
+      return json({ error: 'Your cart has too many separate items. Please contact us on WhatsApp to place a bulk order.' }, 400, corsHeaders);
     }
 
     // The browser validates all of this, but this endpoint is public and
@@ -141,18 +175,18 @@ Deno.serve(async (req) => {
       delivery.directions == null ? null : String(delivery.directions).trim().slice(0, 1000) || null;
 
     if (name.length < 2) {
-      return json({ error: 'Please enter your full name.' }, 400);
+      return json({ error: 'Please enter your full name.' }, 400, corsHeaders);
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      return json({ error: 'Please enter a valid email address.' }, 400);
+      return json({ error: 'Please enter a valid email address.' }, 400, corsHeaders);
     }
     // Ghanaian mobile numbers: 10 digits starting with 0, spaces allowed. The
     // same rule the checkout form applies, so the two cannot disagree.
     if (!/^0\d{9}$/.test(phone)) {
-      return json({ error: 'Enter a valid 10-digit number starting with 0 (e.g. 024 123 4567).' }, 400);
+      return json({ error: 'Enter a valid 10-digit number starting with 0 (e.g. 024 123 4567).' }, 400, corsHeaders);
     }
     if (!city) {
-      return json({ error: 'City / Town is required.' }, 400);
+      return json({ error: 'City / Town is required.' }, 400, corsHeaders);
     }
 
     // --- Abuse protection (see ../_shared/rate-limit.ts). ---
@@ -171,7 +205,7 @@ Deno.serve(async (req) => {
       return json({
         error: 'Too many checkout attempts from this device. Please wait a few minutes and try again, or message us on WhatsApp.',
         code: 'rate_limited',
-      }, 429);
+      }, 429, corsHeaders);
     }
 
     // --- Delivery fee comes from the database, never from the browser. ---
@@ -183,7 +217,7 @@ Deno.serve(async (req) => {
       .maybeSingle();
     if (rateErr) throw rateErr;
     if (!rate) {
-      return json({ error: 'We do not deliver to that region yet. Please choose another region or message us on WhatsApp.' }, 400);
+      return json({ error: 'We do not deliver to that region yet. Please choose another region or message us on WhatsApp.' }, 400, corsHeaders);
     }
     const deliveryFee = Number(rate.fee);
     // If the admin changed the fee while the customer was on the checkout
@@ -193,7 +227,7 @@ Deno.serve(async (req) => {
         error: `Delivery to ${region} is now GH₵${deliveryFee.toFixed(2)}. Please check the new total and try again.`,
         code: 'delivery_fee_changed',
         deliveryFee,
-      }, 409);
+      }, 409, corsHeaders);
     }
 
 // --- Re-price everything from the database. Never trust client prices. ---
@@ -214,7 +248,7 @@ const { data: productRows, error: productErr } = await supabase
 
 if (productErr) {
   console.error('Product lookup failed:', productErr);
-  return json({ error: 'Could not start payment. Please try again.' }, 502);
+  return json({ error: 'Could not start payment. Please try again.' }, 502, corsHeaders);
 }
 
 const productsById = new Map((productRows || []).map((p) => [p.id, p]));
@@ -228,7 +262,7 @@ if (variantIds.length) {
 
   if (variantErr) {
     console.error('Variant lookup failed:', variantErr);
-    return json({ error: 'Could not start payment. Please try again.' }, 502);
+    return json({ error: 'Could not start payment. Please try again.' }, 502, corsHeaders);
   }
   variantsById = new Map((variantRows || []).map((v) => [v.id, v]));
 }
@@ -256,7 +290,7 @@ for (const item of items) {
 for (const item of items) {
   const product = productsById.get(item.productId);
   if (!product || !product.is_active) {
-    return json({ error: `Product unavailable: ${item.productId}` }, 400);
+    return json({ error: `Product unavailable: ${item.productId}` }, 400, corsHeaders);
   }
 
   let unitPrice = product.sale_price ?? product.price;
@@ -271,6 +305,7 @@ for (const item of items) {
     return json(
       { error: `Please choose a length for ${product.name} before paying.` },
       400,
+      corsHeaders,
     );
   }
 
@@ -278,7 +313,7 @@ for (const item of items) {
     const variant = variantsById.get(item.variantId);
     // The option must belong to this product, not just exist.
     if (!variant || variant.product_id !== product.id) {
-      return json({ error: 'Selected option unavailable.' }, 400);
+      return json({ error: 'Selected option unavailable.' }, 400, corsHeaders);
     }
     // A length-priced option carries its own absolute price and completely
     // replaces the product price. Everything else keeps the original
@@ -296,7 +331,7 @@ for (const item of items) {
     `${item.productId ?? ''}|${item.variantId ? String(item.variantId) : ''}`,
   ) ?? 0;
   if (!Number.isInteger(item.quantity) || item.quantity < 1 || (!product.allow_preorder && requestedQuantity > availableStock)) {
-    return json({ error: `Not enough stock for ${product.name}.` }, 400);
+    return json({ error: `Not enough stock for ${product.name}.` }, 400, corsHeaders);
   }
 
   const lineSubtotal = unitPrice * item.quantity;
@@ -321,7 +356,7 @@ for (const item of items) {
     // negative amount, and never create an order that can never be paid.
     if (!Number.isFinite(total) || total <= 0) {
       console.error('Refusing to create an order with a non-positive total', { subtotal, deliveryFee, total });
-      return json({ error: 'This order could not be priced correctly. Please contact us on WhatsApp.' }, 400);
+      return json({ error: 'This order could not be priced correctly. Please contact us on WhatsApp.' }, 400, corsHeaders);
     }
 
     // --- Create the order in 'pending_payment' state. ---
@@ -377,7 +412,7 @@ for (const item of items) {
     if (itemsErr || !insertedItems || insertedItems.length !== lineItems.length) {
       console.error('Order line insert failed, rolling the order back:', itemsErr);
       await supabase.from('orders').delete().eq('id', order.id);
-      return json({ error: 'Could not start payment. Please try again.' }, 502);
+      return json({ error: 'Could not start payment. Please try again.' }, 502, corsHeaders);
     }
 
     await supabase.from('order_status_history').insert({
@@ -420,7 +455,7 @@ for (const item of items) {
         paystackMessage: paystackData.message,
         paystackCode: paystackData.code,
       });
-      return json({ error: 'Could not start payment. Please try again.' }, 502);
+      return json({ error: 'Could not start payment. Please try again.' }, 502, corsHeaders);
     }
 
     // Only ever hand the browser a Paystack checkout URL. The browser is about
@@ -429,7 +464,7 @@ for (const item of items) {
     const authorizationUrl = safePaystackUrl(paystackData.data?.authorization_url);
     if (!authorizationUrl) {
       console.error('Unexpected Paystack authorization URL:', paystackData.data?.authorization_url);
-      return json({ error: 'Could not start payment. Please try again.' }, 502);
+      return json({ error: 'Could not start payment. Please try again.' }, 502, corsHeaders);
     }
 
     // The `payments` row is the ONLY thing that links a Paystack reference back to
@@ -451,7 +486,7 @@ for (const item of items) {
     if (paymentErr) {
       console.error('Payment reference could not be stored, rolling the order back:', paymentErr);
       await supabase.from('orders').delete().eq('id', order.id);
-      return json({ error: 'Could not start payment. Please try again.' }, 502);
+      return json({ error: 'Could not start payment. Please try again.' }, 502, corsHeaders);
     }
 
     const { error: referenceErr } = await supabase
@@ -477,16 +512,16 @@ for (const item of items) {
       authorizationUrl,
       reference: paystackData.data.reference,
       orderNumber: order.order_number,
-    });
+    }, 200, corsHeaders);
   } catch (err) {
     console.error(err);
-    return json({ error: 'Something went wrong starting your payment. Please try again.' }, 500);
+    return json({ error: 'Something went wrong starting your payment. Please try again.' }, 500, corsHeaders);
   }
 });
 
-function json(body: unknown, status = 200) {
+function json(body: unknown, status = 200, headers?: Record<string, string>) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
   });
 }

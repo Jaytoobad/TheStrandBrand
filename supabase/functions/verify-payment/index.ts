@@ -14,17 +14,51 @@
 import { verifyAndFulfil } from '../_shared/fulfil-payment.ts';
 import { allowRequest, clientIdentifier } from '../_shared/rate-limit.ts';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': Deno.env.get('PUBLIC_SITE_URL') || 'https://thestrandbrand.com',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-posthog-distinct-id, x-posthog-session-id',
-};
+function getCorsHeaders(req: Request) {
+  const configured = Deno.env.get('PUBLIC_SITE_URL')?.replace(/\/$/, '');
+  const origin = req.headers.get('origin')?.replace(/\/$/, '');
+  let allowOrigin = configured || 'https://thestrandbrand.com';
+
+  if (origin) {
+    try {
+      const { protocol, hostname } = new URL(origin);
+      
+      // Allow localhost (any port) for development
+      const isLocal = protocol === 'http:' && (hostname === 'localhost' || hostname === '127.0.0.1');
+      
+      // Allow production domain with or without www
+      const configuredHostname = configured ? new URL(configured).hostname : 'thestrandbrand.com';
+      const isProduction = hostname === configuredHostname || hostname === `www.${configuredHostname}`.replace(/^www\./, '');
+      
+      // Allow specific Vercel preview deployments for this project
+      // Pattern: thestrandbrand-<branch>-<sha>.vercel.app or thestrandbrand-git-<branch>-<user>.vercel.app
+      const isVercelPreview = hostname.endsWith('.vercel.app') && 
+        (hostname.startsWith('thestrandbrand-') || hostname.startsWith('thestrandbrand-git-'));
+      
+      if (isLocal || isProduction || isVercelPreview) {
+        allowOrigin = origin;
+      }
+    } catch {
+      // Malformed origin, use configured
+    }
+  }
+
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-posthog-distinct-id, x-posthog-session-id',
+    'Access-Control-Allow-Credentials': 'true',
+    'Vary': 'Origin',
+  };
+}
 
 Deno.serve(async (req) => {
+  const corsHeaders = getCorsHeaders(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
     const { reference } = await req.json();
-    if (!reference) return json({ error: 'Missing payment reference.' }, 400);
+    if (!reference) return json({ error: 'Missing payment reference.' }, 400, corsHeaders);
 
     // Verification is idempotent, so the only abuse here is hammering the
     // endpoint with guessed references. Capped per IP and per reference.
@@ -36,7 +70,7 @@ Deno.serve(async (req) => {
       return json({
         error: 'Too many verification attempts. Please wait a few minutes and try again.',
         code: 'rate_limited',
-      }, 429);
+      }, 429, corsHeaders);
     }
 
     const result = await verifyAndFulfil(String(reference));
@@ -54,24 +88,24 @@ Deno.serve(async (req) => {
           error: result.error,
           pending: true,
           orderId: result.orderId ?? null,
-        }, 202);
+        }, 202, corsHeaders);
       }
-      return json({ error: result.error }, 400);
+      return json({ error: result.error }, 400, corsHeaders);
     }
     return json({
       orderId: result.orderId ?? null,
       orderNumber: result.orderNumber ?? null,
       status: result.status ?? null,
-    }, 200);
+    }, 200, corsHeaders);
   } catch (err) {
     console.error(err);
-    return json({ error: 'Could not verify payment right now. Please try again shortly.' }, 500);
+    return json({ error: 'Could not verify payment right now. Please try again shortly.' }, 500, corsHeaders);
   }
 });
 
-function json(body: unknown, status = 200) {
+function json(body: unknown, status = 200, headers?: Record<string, string>) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...headers, 'Content-Type': 'application/json' },
   });
 }
