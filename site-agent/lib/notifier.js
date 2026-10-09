@@ -1,12 +1,13 @@
 // site-agent/lib/notifier.js
-// SMS notification manager with deduplication and caps.
+// SMS and email notification manager with deduplication and caps.
 
 import crypto from 'crypto';
 
 export class Notifier {
-  constructor({ config, smsAdapter, stateManager }) {
+  constructor({ config, smsAdapter, stateManager, emailSender = null }) {
     this.config = config;
     this.sms = smsAdapter;
+    this.email = emailSender;
     this.state = stateManager;
     this.dailySmsCount = 0;
   }
@@ -20,17 +21,16 @@ export class Notifier {
     const message = this.buildAdminMessage(incident, type, details);
     const results = [];
 
+    // SMS sending
     for (const phone of phones) {
       const phoneType = phone === this.config.sms.adminPhone ? 'primary' : 'alternate';
       const key = `${incident.id}-${phoneType}-${type}`;
 
-      // Check if already sent
       if (this.state.wasAdminSmsSent(incident.id, key)) {
         console.log(`[${incident.id}] Admin SMS already sent to ${phoneType} for ${type}`);
         continue;
       }
 
-      // Check daily cap
       if (!this.state.checkDailyCap('smsCount', this.config.sms.dailySmsCap)) {
         console.warn(`[${incident.id}] Daily SMS cap reached, skipping admin alert`);
         break;
@@ -47,13 +47,25 @@ export class Notifier {
       }
     }
 
+    // Email alerts for critical types
+    const emailTypes = ['confirmed', 'rolled_back', 'needs_human', 'needs_approval', 'fixed'];
+    if (this.email && emailTypes.includes(type)) {
+      try {
+        const subject = this.buildEmailSubject(incident, type);
+        const body = this.buildEmailBody(incident, type, details);
+        await this.email.send({ to: this.config.sms.adminPhone, subject, body });
+        console.log(`[${incident.id}] Admin email sent for ${type}`);
+      } catch (e) {
+        console.error(`[${incident.id}] Failed to send admin email for ${type}:`, e.message);
+      }
+    }
+
     return results;
   }
 
   async sendCustomerAlerts(incident, customers, type) {
     if (customers.length === 0) return [];
 
-    // Check if already sent "down" for this incident
     if (type === 'down') {
       const alreadySent = customers.some(c => this.state.wasCustomerSmsSent(incident.id, 'down', c.hash));
       if (alreadySent) {
@@ -62,7 +74,6 @@ export class Notifier {
       }
     }
 
-    // Check if "fixed" SMS should be sent (only if "down" was sent)
     if (type === 'fixed') {
       const downSent = customers.some(c => this.state.wasCustomerSmsSent(incident.id, 'down', c.hash));
       if (!downSent) {
@@ -71,19 +82,16 @@ export class Notifier {
       }
     }
 
-    // Apply caps
     const limited = customers.slice(0, this.config.sms.maxRecipientsPerIncident);
     const message = this.buildCustomerMessage(type);
     const results = [];
 
     for (const customer of limited) {
-      // Check daily cap
       if (!this.state.checkDailyCap('smsCount', this.config.sms.dailySmsCap)) {
         console.warn(`[${incident.id}] Daily SMS cap reached, stopping customer alerts`);
         break;
       }
 
-      // Check if already sent to this recipient
       if (this.state.wasCustomerSmsSent(incident.id, type, customer.hash)) {
         continue;
       }
@@ -116,6 +124,44 @@ export class Notifier {
     return templates[type] || `[${incident.id}] ${type}: ${JSON.stringify(details)}`;
   }
 
+  buildEmailSubject(incident, type) {
+    const prefix = type === 'needs_human' || type === 'needs_approval' ? '🔴 CRITICAL' : '🟠 ALERT';
+    return `${prefix} [${incident.id}] ${type.toUpperCase()}: ${incident.trigger}`;
+  }
+
+  buildEmailBody(incident, type, details = {}) {
+    const time = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Africa/Accra',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hour12: false,
+    }).format(new Date()).replace(',', '');
+
+    const lines = [
+      `Incident: ${incident.id}`,
+      `Severity: ${incident.severity}`,
+      `Affected page: ${incident.trigger}`,
+      `Time (Accra): ${time}`,
+    ];
+
+    if (details.cause) lines.push(`Cause: ${details.cause}`);
+    if (details.solution) lines.push(`Solution: ${details.solution}`);
+    if (details.action) lines.push(`Action taken: ${details.action}`);
+    if (details.area) lines.push(`Area: ${details.area}`);
+    if (incident.protectedArea) lines.push('Protected area: YES (requires approval)');
+
+    const actionMap = {
+      confirmed: 'Investigate immediately',
+      fixed: 'Monitor for regression',
+      rolled_back: 'Verify rollback stability',
+      needs_human: 'Review fix branch and approve/reject deployment',
+      needs_approval: 'Approve or reject the prepared fix',
+    };
+    lines.push(`Suggested action: ${actionMap[type] || 'Review incident details'}`);
+
+    return lines.join('\n');
+  }
+
   buildCustomerMessage(type) {
     const templates = {
       down: 'TheStrandBrand: Our website is temporarily down. We\'re fixing it now and will update you shortly. Sorry for the inconvenience.',
@@ -125,24 +171,13 @@ export class Notifier {
   }
 
   async getAffectedCustomers(incident) {
-    // Query Supabase for customers with recent/open orders who have phone numbers and opted in
-    // This is a placeholder - would use actual Supabase client
     if (!this.config.supabase.url || !this.config.supabase.serviceRoleKey) {
       console.log('Supabase not configured, cannot fetch customer list');
       return [];
     }
-
-    // In real implementation:
-    // 1. Query orders from last N days (config.sms.customerOrderWindowDays)
-    // 2. Filter for customers with phone numbers and sms_opt_in = true
-    // 3. Hash phone numbers for privacy (never log raw numbers)
-    // 4. Return array of { phone, hash }
-
-    // For now, return empty - would be implemented with actual Supabase query
     return [];
   }
 
-  // Hash phone number for privacy (consistent but not reversible)
   hashPhone(phone) {
     return crypto.createHash('sha256').update(phone).digest('hex').slice(0, 16);
   }

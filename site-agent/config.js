@@ -45,7 +45,16 @@ export const CONFIG = {
     dailySmsCap: parseInt(process.env.DAILY_SMS_CAP || '500', 10),
     customerOrderWindowDays: parseInt(process.env.CUSTOMER_ORDER_WINDOW_DAYS || '30', 10),
     lowBalanceThreshold: parseInt(process.env.SMS_LOW_BALANCE_THRESHOLD || '50', 10),
-    emailAlertFn: null, // Injected at runtime if email alerting is configured
+  },
+
+  // Email configuration (Brevo transactional API)
+  email: {
+    provider: 'brevo',
+    apiKey: process.env.BREVO_AGENT_API_KEY || '',
+    fromEmail: process.env.EMAIL_FROM || '',
+    fromName: process.env.EMAIL_FROM_NAME || 'StrandBrand Alerts',
+    adminEmails: process.env.ADMIN_EMAILS ? process.env.ADMIN_EMAILS.split(',').map(e => e.trim()).filter(Boolean) : [],
+    dryRun: process.env.EMAIL_DRY_RUN === 'true',
   },
 
   // Git/deploy configuration
