@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DryRunSmsAdapter, SasuSyncSmsAdapter, createSmsAdapter } from '../lib/sms-adapter.js';
 
 describe('DryRunSmsAdapter', () => {
@@ -8,7 +8,11 @@ describe('DryRunSmsAdapter', () => {
     adapter = new DryRunSmsAdapter();
   });
 
-  it('logs message and returns success', async () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('logs message and returns success with masked number', async () => {
     const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
 
     const result = await adapter.send({
@@ -18,12 +22,13 @@ describe('DryRunSmsAdapter', () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.to).toBe('+233541988028');
+    expect(result.to).toBe('233541988028');
+    expect(result.maskedTo).toBe('2335****8028');
     expect(result.message).toBe('Test message');
     expect(result.provider).toBe('dry-run');
     expect(result.metadata).toEqual({ incidentId: 'inc-123', type: 'detected' });
     expect(consoleSpy).toHaveBeenCalledWith(
-      expect.stringContaining('[DRY-RUN SMS] to=+233541988028 message="Test message"')
+      expect.stringContaining('[DRY-RUN SMS] to=2335****8028 message="Test message"')
     );
     consoleSpy.mockRestore();
   });
@@ -34,7 +39,7 @@ describe('DryRunSmsAdapter', () => {
 
     const result = await adapter.send({ to: longPhone, message: longMessage });
 
-    expect(result.to.length).toBeLessThanOrEqual(20);
+    // Phone number is formatted (not truncated to 20 in new impl), message is truncated to 1600
     expect(result.message.length).toBeLessThanOrEqual(1600);
   });
 
@@ -68,29 +73,42 @@ describe('DryRunSmsAdapter', () => {
 
 describe('SasuSyncSmsAdapter', () => {
   let adapter;
+  let originalFetch;
 
   beforeEach(() => {
+    originalFetch = global.fetch;
+    global.fetch = vi.fn();
     adapter = new SasuSyncSmsAdapter({
       apiKey: 'test-api-key',
       senderId: 'StrandBrand',
       baseUrl: 'https://sms.sasusync.com/api/v1',
     });
-    vi.resetAllMocks();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    vi.clearAllMocks();
   });
 
   it('throws if apiKey is missing', () => {
     expect(() => new SasuSyncSmsAdapter({ apiKey: '', senderId: 'Test' })).toThrow('SASUSYNC_API_KEY is required');
   });
 
-  it('throws if senderId is missing', () => {
-    expect(() => new SasuSyncSmsAdapter({ apiKey: 'key', senderId: '' })).toThrow('SASUSYNC_SENDER_ID is required');
+  it('warns but does not throw if senderId is missing', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const adapter = new SasuSyncSmsAdapter({ apiKey: 'key', senderId: '' });
+    expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining('Sender ID validation failed'));
+    consoleWarn.mockRestore();
   });
 
-  it('sends SMS with correct payload', async () => {
-    global.fetch = vi.fn().mockResolvedValue({
+  it('sends SMS with correct payload and returns job_id', async () => {
+    global.fetch.mockResolvedValueOnce({
       ok: true,
-      text: async () => JSON.stringify({ messageId: 'msg-123', status: 'sent' }),
-      json: async () => ({ messageId: 'msg-123', status: 'sent' }),
+      text: async () => JSON.stringify({
+        success: true,
+        balance: { deducted: 1, remaining: 1649 },
+        data: { recipients_count: 1, status: 'queued', job_id: 'job-123' },
+      }),
     });
 
     const result = await adapter.send({
@@ -98,52 +116,65 @@ describe('SasuSyncSmsAdapter', () => {
       message: 'Test message',
     });
 
-    expect(global.fetch).toHaveBeenCalledWith(
-      'https://sms.sasusync.com/api/v1/send',
-      expect.objectContaining({
-        method: 'POST',
-        headers: expect.objectContaining({
-          'X-API-Key': 'test-api-key',
-          'Content-Type': 'application/json',
-        }),
-        body: JSON.stringify({
-          sender: 'StrandBrand',
-          message: 'Test message',
-          recipients: ['+233541988028'],
-        }),
-      })
-    );
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const call = global.fetch.mock.calls[0];
+    expect(call[0]).toBe('https://sms.sasusync.com/api/v1/send');
+    expect(call[1].method).toBe('POST');
+    expect(call[1].headers['X-API-Key']).toBe('test-api-key');
+    expect(call[1].headers['Content-Type']).toBe('application/json');
+    const body = JSON.parse(call[1].body);
+    expect(body.sender).toBe('StrandBrand');
+    expect(body.message).toBe('Test message');
+    expect(body.recipients).toEqual(['233541988028']);
     expect(result.success).toBe(true);
-    expect(result.response.messageId).toBe('msg-123');
+    expect(result.to).toBe('233541988028');
+    expect(result.maskedTo).toBe('2335****8028');
+    expect(result.jobId).toBe('job-123');
+    expect(result.status).toBe('queued');
+    expect(result.balanceRemaining).toBe(1649);
   });
 
-  it('throws on API error', async () => {
-    global.fetch = vi.fn().mockResolvedValue({
+  it('throws on HTTP error', async () => {
+    const errorResponse = {
       ok: false,
       status: 401,
       text: async () => 'Unauthorized',
-    });
+    };
+    global.fetch
+      .mockResolvedValueOnce(errorResponse)
+      .mockResolvedValueOnce(errorResponse)
+      .mockResolvedValueOnce(errorResponse);
 
     await expect(adapter.send({ to: '+233541988028', message: 'Test' }))
-      .rejects.toThrow('SasuSync SMS failed (401)');
+      .rejects.toThrow('HTTP 401');
   });
 
-  it('sanitizes sender ID (max 11 chars)', async () => {
-    const longSenderAdapter = new SasuSyncSmsAdapter({
-      apiKey: 'test-key',
-      senderId: 'VeryLongSenderID12345',
-    });
+  it('throws on API success=false', async () => {
+    const failResponse = {
+      ok: true,
+      text: async () => JSON.stringify({ success: false, error: 'Invalid sender' }),
+    };
+    global.fetch
+      .mockResolvedValueOnce(failResponse)
+      .mockResolvedValueOnce(failResponse)
+      .mockResolvedValueOnce(failResponse);
 
-    global.fetch = vi.fn().mockResolvedValue({ 
-      ok: true, 
-      text: async () => '{}',
-      json: async () => ({}) 
-    });
+    await expect(adapter.send({ to: '+233541988028', message: 'Test' }))
+      .rejects.toThrow('API success=false');
+  });
 
-    await longSenderAdapter.send({ to: '+233541988028', message: 'Test' });
+  it('validates sender ID at startup (warns if too long)', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    new SasuSyncSmsAdapter({ apiKey: 'test-key', senderId: 'VeryLongSenderID12345' });
+    expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining('too long'));
+    consoleWarn.mockRestore();
+  });
 
-    const callBody = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(callBody.sender.length).toBeLessThanOrEqual(11);
+  it('validates sender ID at startup (warns if non-alphanumeric)', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    new SasuSyncSmsAdapter({ apiKey: 'test-key', senderId: 'Invalid@Sender' });
+    expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining('non-alphanumeric'));
+    consoleWarn.mockRestore();
   });
 });
 

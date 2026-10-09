@@ -44,6 +44,8 @@ export const CONFIG = {
     maxRecipientsPerIncident: parseInt(process.env.MAX_SMS_RECIPIENTS_PER_INCIDENT || '100', 10),
     dailySmsCap: parseInt(process.env.DAILY_SMS_CAP || '500', 10),
     customerOrderWindowDays: parseInt(process.env.CUSTOMER_ORDER_WINDOW_DAYS || '30', 10),
+    lowBalanceThreshold: parseInt(process.env.SMS_LOW_BALANCE_THRESHOLD || '50', 10),
+    emailAlertFn: null, // Injected at runtime if email alerting is configured
   },
 
   // Git/deploy configuration

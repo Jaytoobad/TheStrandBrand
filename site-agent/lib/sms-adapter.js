@@ -15,48 +15,158 @@ export class SmsAdapter {
   }
 }
 
+function formatPhoneNumber(input) {
+  if (!input) return null;
+  const str = String(input).trim();
+  // +233XXXXXXXXX -> 233XXXXXXXXX
+  if (str.startsWith('+233')) return str.slice(1);
+  // 0XXXXXXXXX -> 233XXXXXXXXX
+  if (str.startsWith('0') && str.length === 10) return '233' + str.slice(1);
+  // 233XXXXXXXXX (already correct)
+  if (str.startsWith('233') && str.length === 12) return str;
+  return null;
+}
+
+function isValidGhanaNumber(formatted) {
+  if (!formatted) return false;
+  return formatted.length === 12 && formatted.startsWith('233') && /^\d+$/.test(formatted);
+}
+
+function maskNumber(formatted) {
+  if (!formatted || formatted.length !== 12) return 'invalid';
+  return formatted.slice(0, 4) + '****' + formatted.slice(-4);
+}
+
+function validateSenderId(senderId) {
+  if (!senderId) return { valid: false, reason: 'missing' };
+  if (!/^[A-Za-z0-9]+$/.test(senderId)) return { valid: false, reason: 'non-alphanumeric' };
+  if (senderId.length > 11) return { valid: false, reason: 'too long (max 11 chars)' };
+  return { valid: true };
+}
+
 export class SasuSyncSmsAdapter extends SmsAdapter {
-  constructor({ apiKey, senderId, baseUrl = 'https://sms.sasusync.com/api/v1' }) {
+  constructor({ apiKey, senderId, baseUrl = 'https://sms.sasusync.com/api/v1', lowBalanceThreshold = 50, adminPhones = [], emailAlertFn = null }) {
     super();
     if (!apiKey) throw new Error('SASUSYNC_API_KEY is required');
-    if (!senderId) throw new Error('SASUSYNC_SENDER_ID is required');
+    const senderValidation = validateSenderId(senderId);
+    if (!senderValidation.valid) {
+      console.warn(`[SasuSync] Sender ID validation failed: ${senderValidation.reason}. Value: "${senderId}"`);
+    }
     this.apiKey = apiKey;
     this.senderId = senderId;
     this.baseUrl = baseUrl;
+    this.lowBalanceThreshold = lowBalanceThreshold;
+    this.adminPhones = adminPhones;
+    this.emailAlertFn = emailAlertFn;
+    this.lowBalanceAlertedToday = false;
+    this.lastBalanceAlertDate = null;
+  }
+
+  async sendWithRetry({ to, message, metadata = {} }, maxRetries = 3) {
+    const formattedTo = formatPhoneNumber(to);
+    if (!isValidGhanaNumber(formattedTo)) {
+      throw new Error(`Invalid phone number format: ${to}`);
+    }
+
+    const payload = {
+      sender: this.senderId,
+      recipients: [formattedTo],
+      message: String(message).slice(0, 1600),
+    };
+
+    let lastError;
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        const response = await fetch(`${this.baseUrl}/send`, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'X-API-Key': this.apiKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+        clearTimeout(timeout);
+
+        const responseText = await response.text();
+        let data;
+        try {
+          data = JSON.parse(responseText);
+        } catch {
+          data = { raw: responseText };
+        }
+
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${JSON.stringify(data)}`);
+        }
+
+        if (data.success !== true) {
+          throw new Error(`API success=false: ${JSON.stringify(data)}`);
+        }
+
+        // Check low balance
+        const remaining = data.balance?.remaining;
+        if (typeof remaining === 'number') {
+          await this.maybeAlertLowBalance(remaining);
+        }
+
+        return {
+          success: true,
+          to: formattedTo,
+          maskedTo: maskNumber(formattedTo),
+          provider: 'sasusync',
+          metadata,
+          jobId: data.data?.job_id,
+          status: data.data?.status,
+          balanceRemaining: remaining,
+          response: data,
+        };
+      } catch (e) {
+        lastError = e;
+        if (attempt < maxRetries) {
+          const backoffMs = 1000 * Math.pow(2, attempt - 1);
+          await new Promise(r => setTimeout(r, backoffMs));
+        }
+      }
+    }
+
+    // All retries exhausted - alert admin
+    await this.alertAdminFailure(to, message, lastError);
+    throw lastError;
   }
 
   async send({ to, message, metadata = {} }) {
-    // Sanitize input - treat as untrusted data
-    const safeTo = String(to).slice(0, 20);
-    const safeMessage = String(message).slice(0, 1600);
-    const safeSender = String(this.senderId).slice(0, 11);
+    return this.sendWithRetry({ to, message, metadata });
+  }
 
-    const response = await fetch(`${this.baseUrl}/send`, {
-      method: 'POST',
-      headers: {
-        'X-API-Key': this.apiKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        sender: safeSender,
-        message: safeMessage,
-        recipients: [safeTo],
-      }),
-    });
-
-    const responseText = await (response.text ? response.text() : Promise.resolve(''));
-    let data;
-    try {
-      data = JSON.parse(responseText);
-    } catch {
-      data = { raw: responseText };
+  async maybeAlertLowBalance(remaining) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (remaining < this.lowBalanceThreshold && this.lastBalanceAlertDate !== today) {
+      this.lastBalanceAlertDate = today;
+      const msg = `[SasuSync] LOW BALANCE: ${remaining} credits remaining (threshold: ${this.lowBalanceThreshold})`;
+      console.warn(msg);
+      if (this.emailAlertFn) {
+        try {
+          await this.emailAlertFn({ subject: 'SasuSync Low Balance Alert', body: msg });
+        } catch (e) {
+          console.error('[SasuSync] Failed to send email alert:', e.message);
+        }
+      }
     }
+  }
 
-    if (!response.ok) {
-      throw new Error(`SasuSync SMS failed (${response.status}): ${JSON.stringify(data)}`);
+  async alertAdminFailure(to, message, error) {
+    const msg = `[SasuSync] SMS SEND FAILED after retries: to=${maskNumber(formatPhoneNumber(to))}, error=${error.message}`;
+    console.error(msg);
+    if (this.emailAlertFn) {
+      try {
+        await this.emailAlertFn({ subject: 'SasuSync SMS Send Failure', body: msg });
+      } catch (e) {
+        console.error('[SasuSync] Failed to send email alert:', e.message);
+      }
     }
-
-    return { success: true, to: safeTo, provider: 'sasusync', metadata, response: data };
   }
 }
 
@@ -64,28 +174,28 @@ export class DryRunSmsAdapter extends SmsAdapter {
   constructor({ logPrefix = '[DRY-RUN SMS]' } = {}) {
     super();
     this.logPrefix = logPrefix;
-    this.sentMessages = []; // For testing
+    this.sentMessages = [];
   }
 
   async send({ to, message, metadata = {} }) {
-    const safeTo = String(to).slice(0, 20);
-    const safeMessage = String(message).slice(0, 1600);
+    const formattedTo = formatPhoneNumber(to);
+    const maskedTo = maskNumber(formattedTo);
 
     const record = {
-      to: safeTo,
-      message: safeMessage,
+      to: formattedTo,
+      maskedTo,
+      message: String(message).slice(0, 1600),
       metadata,
       timestamp: new Date().toISOString(),
       provider: 'dry-run',
     };
 
     this.sentMessages.push(record);
-    console.log(`${this.logPrefix} to=${safeTo} message="${safeMessage}" metadata=${JSON.stringify(metadata)}`);
+    console.log(`${this.logPrefix} to=${maskedTo} message="${record.message}" metadata=${JSON.stringify(metadata)}`);
 
     return { success: true, ...record };
   }
 
-  // Test helper
   getSentMessages() {
     return this.sentMessages;
   }
@@ -101,9 +211,14 @@ export function createSmsAdapter(config) {
       apiKey: config.sms.apiKey,
       senderId: config.sms.senderId,
       baseUrl: config.sms.baseUrl,
+      lowBalanceThreshold: config.sms.lowBalanceThreshold,
+      adminPhones: [config.sms.adminPhone, config.sms.alternateAdminPhone].filter(Boolean),
+      emailAlertFn: config.sms.emailAlertFn,
     });
   }
   return new DryRunSmsAdapter();
 }
 
-export default { SmsAdapter, SasuSyncSmsAdapter, DryRunSmsAdapter, createSmsAdapter };
+export { formatPhoneNumber, isValidGhanaNumber, maskNumber, validateSenderId };
+
+export default { SmsAdapter, SasuSyncSmsAdapter, DryRunSmsAdapter, createSmsAdapter, formatPhoneNumber, isValidGhanaNumber, maskNumber, validateSenderId };
