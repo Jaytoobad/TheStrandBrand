@@ -38,7 +38,9 @@ function deliveryLocation(order) {
 
 function trackUrl(order) {
   const siteUrl = Deno.env.get('PUBLIC_SITE_URL') || 'https://thestrandbrand.com';
-  return siteUrl.replace(/\/$/, '') + '/track-order?ref=' + order.order_number;
+  const base = siteUrl.replace(/\/$/, '');
+  const prefix = order.order_number.startsWith('TSB-') ? '' : 'TSB-';
+  return base + '/track-order?ref=' + prefix + order.order_number;
 }
 
 // Report an error from an Edge Function to the shop owner's error_reports table
@@ -153,26 +155,18 @@ async function sendSms(to, message) {
   }
 }
 
-async function sendOrderSms(order) {
-  const to = toE164Ghana(order.customer_phone);
-  if (!to) {
-    console.warn('Order SMS skipped for ' + order.order_number + ': customer phone is not a valid Ghana number.');
-    return;
-  }
-  const customerName = order.customer_name.split(' ')[0];
-  await sendSms(
-    to,
-    'Hi ' + customerName + '\u{1F90E}\n' +
-    'Your order #' + order.order_number + ' has been packaged and is ready for delivery!\u{1F4E6} Please expect a call from our delivery company within the next 24\u201348 hours.\n\n' +
-    'TheStrandBrand\u{1F90E}'
-  );
-}
-
 async function sendOrderStatusSms(order, status) {
   const to = toE164Ghana(order.customer_phone);
   if (!to) return;
 
+  const trackLink = trackUrl(order);
   const messages = {
+    packaged:
+      'Hi ' + order.customer_name + '\n' +
+      'Your order #' + order.order_number + ' has been packaged and is ready for delivery!\n\n' +
+      'Please expect a call from our delivery company within the next 24\u201348 hours to arrange your delivery.\n\n' +
+      'Track your order here: ' + trackLink + '\n\n' +
+      'Thank you for choosing The Strand Brand!\u{1F90E}',
     delivered: 'Hi ' + order.customer_name.split(' ')[0] + '\u{1F90E}\n' +
       'Your order #' + order.order_number + ' has been delivered!\u{1F4E6} We hope you love your new hair.\n\n' +
       'Thank you for shopping with TheStrandBrand\u{1F90E}',
@@ -195,10 +189,15 @@ async function sendAdminOrderSms(order) {
   }
 
   const delivery = deliveryLocation(order);
-  const text = 'TheStrandBrand: NEW ORDER ' + order.order_number + ' | GH\u20b5' + Number(order.total).toFixed(2) +
-    ' | ' + order.customer_name + ' (' + order.customer_phone + ')' +
-    ' | Deliver to: ' + delivery +
-    ' | Track: ' + trackUrl(order);
+  const trackLink = trackUrl(order);
+  const displayOrderNumber = order.order_number.startsWith('TSB-') ? order.order_number : 'TSB-' + order.order_number;
+  const text =
+    'NEW ORDER!\n\n' +
+    'Order: #' + displayOrderNumber + '\n' +
+    'Amount: GH\u20b5' + Number(order.total).toFixed(2) + '\n' +
+    'Customer: ' + order.customer_name + ' (' + order.customer_phone + ')\n' +
+    'Deliver to: ' + delivery + '\n\n' +
+    'Track: ' + trackLink;
 
   // Send to every configured admin number.
   for (const to of tos) {
@@ -209,7 +208,6 @@ async function sendAdminOrderSms(order) {
 export async function sendOrderNotifications(order, items) {
   const results = await Promise.allSettled([
     sendOrderEmail(order, items),
-    sendOrderSms(order),
     sendAdminOrderSms(order),
   ]);
   results.forEach((result) => {

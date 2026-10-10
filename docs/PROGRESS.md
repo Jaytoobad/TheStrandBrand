@@ -1,0 +1,35 @@
+# Progress (per AGENTS.md: update at the end of each phase; no secrets)
+
+## Phase 0: Safety and inventory — DONE
+- `git fetch origin`. Local main == origin/main (79e2399).
+- Backup tag `backup-2026-10-09` created and pushed.
+- All local feature/* and fix/* branches with unpushed commits pushed with `-u`.
+- Local main had no commits origin/main lacked. docs/PROGRESS.md created.
+
+## Phase 1: Site agent code — DONE (merged to main)
+- Branch `integration/agent` merged feature/sms-adapter, feature/email-alerts, feature/agent-hardening.
+- Fixed "throws if incident outside rollback window" test (top-level mockFetch reset in beforeEach).
+- Stabilized flaky integration test (timers/shared state).
+- Rollback endpoints verified against Vercel's CURRENT docs (promote + rollback, teamId query param).
+- All tests + build pass. Merged to main, pushed. Vercel deployed.
+
+## Phase 2: Order SMS templates — DONE (this chat)
+- Reviewed `fix/order-sms-templates` (`supabase/functions/_shared/order-notifications.ts`).
+- Confirmed customer "packaged" SMS is sent ONLY when status changes to `packaged`, via the
+  admin status-update path: `src/services/admin.js:281 updateOrderStatus` -> POST
+  `/functions/v1/order-status-notifications` -> `sendOrderStatusNotifications` ->
+  `sendOrderStatusSms(order, 'packaged')`. `sendOrderNotifications` (payment path) no longer
+  calls any customer SMS — only email + admin SMS.
+- Admin new-order SMS uses the owner's exact format (NEW ORDER! / Order: #TSB-... / Amount /
+  Customer / Deliver to / Track). No `TSB-` doubling (prefix added only when missing).
+  All links use https.
+- Tests use fake data only (`order-notifications.test.ts`, 15 tests).
+- `npm run build` passes. `npx vitest run` passes.
+- Deployed Edge Function: `order-status-notifications` (imports `order-notifications.ts`).
+- Smoke-tested with OPTIONS (allowed + disallowed Origin); no SMS sent.
+- Merged to main, pushed. Vercel auto-deploys.
+
+## Phase 3: Estimated delivery on the website — NOT STARTED
+## Phase 4: Bug sweep — NOT STARTED
+## Phase 5: Site reliability agent (stays OFF) — NOT STARTED
+## Phase 6: Final verification and report — NOT STARTED
