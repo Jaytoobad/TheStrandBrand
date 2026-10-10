@@ -46,6 +46,35 @@
 - Visual: rendered at 360/768/1280px with a product in the cart — no horizontal overflow on any width, 3 steps on all pages.
 - Merged to main, pushed. `thestrandbrand.com` returns 200. Vercel auto-deploys.
 
-## Phase 4: Bug sweep — NOT STARTED
+## Phase 4: Bug sweep — DONE (this chat, branch fix/phase4-bug-sweep)
+- `npm run build` passes (built in ~2s). No `lint` script exists in package.json and there is
+  no eslint config in the repo, so lint was not run.
+- `npx vitest run` → 14 test files, 244 tests passed (was 243; +1 timezone-invariance test).
+- **Bug 1 — timezone-dependent day math.** `src/lib/estimatedDelivery.js:26 addCalendarDays` used
+  `setDate`/`getDate` (local time). On any non-UTC+0 process it silently added/dropped a day.
+  Changed to `setUTCDate`/`getUTCDate`. Added a test that runs the same arithmetic under UTC,
+  America/New_York, Asia/Tokyo and Pacific/Kiritimati and asserts identical instants.
+- **Bug 2 — CORS rejected `www.thestrandbrand.com`.** The `isProduction` expression in
+  `supabase/functions/initialize-payment/index.ts:43` and `verify-payment/index.ts:31` was
+  `hostname === configuredHostname || hostname === ('www.' + configuredHostname).replace(/^www\./, '')`,
+  which stripped the www. it had just added and compared against the bare domain, so the origin the
+  checkout page actually sends was rejected. Normalised both sides first. `cors.test.ts` (29 tests)
+  still passes.
+- **Bug 3 — payment failures logged full error objects.** `console.error(err)` in both payment
+  functions could surface constraint values (customer email/phone) in Supabase function logs.
+  Changed to `console.error('<fn> failed', { name: err?.name, code: err?.code })` — logs status only.
+  Friendly error messages were already present and unchanged; no payment logic touched.
+- **CORS confirmed:** allows https://thestrandbrand.com, https://www.thestrandbrand.com,
+  http(s)://localhost and http(s)://127.0.0.1 (any port), plus VERCEL_TEAM_SLUG previews when the
+  env var is set (anchored regex, HTTPS only, no previews when unset). Rejects subdomains, netlify,
+  http vercel previews, and host-spoofing origins.
+- **Admin Customers confirmed:** `src/admin/pages/AdminCustomers.jsx` + `src/services/admin.js:367
+  fetchAllCustomers` returns registered customers (role=customer + any profile with an order) with
+  paid-order counts and totals, plus guest customers (paid orders with no user_id) deduplicated by
+  email. Badges: `Staff` when `role !== 'customer'`, `Guest` when `isGuest`. No change made.
+- **Stopped tracking `site-agent/test-state.json`** (`git rm --cached`) and added it to `.gitignore`
+  next to `site-agent/state.json`. Tests still write to the same path at runtime, so all 244 pass.
+- Edge Functions `initialize-payment` and `verify-payment` changed → deployed after merge.
+
 ## Phase 5: Site reliability agent (stays OFF) — NOT STARTED
 ## Phase 6: Final verification and report — NOT STARTED

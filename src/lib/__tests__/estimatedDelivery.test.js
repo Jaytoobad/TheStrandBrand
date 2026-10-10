@@ -129,5 +129,33 @@ describe('estimatedDelivery', () => {
         end: '22 Oct 2026',
       });
     });
+
+    // addCalendarDays uses setUTCDate/getUTCDate, so the *instant* it returns
+    // depends only on the input, never on the process timezone. Prove it by
+    // running the same arithmetic under several TZ offsets.
+    it('returns the same instant regardless of the process timezone', async () => {
+      const { execFile } = await import('node:child_process');
+      const { promisify } = await import('node:util');
+      const run = promisify(execFile);
+      const code = `
+        import { addCalendarDays } from './src/lib/estimatedDelivery.js';
+        const base = new Date(Date.UTC(2026, 9, 9, 0, 0, 0));
+        const r = addCalendarDays(base, 9);
+        console.log(JSON.stringify({ d: r.getUTCDate(), m: r.getUTCMonth(), y: r.getUTCFullYear(), ts: r.toISOString() }));
+      `;
+      const zones = ['UTC', 'America/New_York', 'Asia/Tokyo', 'Pacific/Kiritimati'];
+      const results = [];
+      for (const tz of zones) {
+        const { stdout } = await run(process.execPath, ['-e', code], { env: { ...process.env, TZ: tz } });
+        results.push(JSON.parse(stdout.trim()));
+      }
+      const first = results[0];
+      for (const r of results) {
+        expect(r.ts).toBe(first.ts);
+        expect(r.d).toBe(first.d);
+        expect(r.m).toBe(first.m);
+        expect(r.y).toBe(first.y);
+      }
+    });
   });
 });

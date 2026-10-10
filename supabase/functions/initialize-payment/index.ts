@@ -38,9 +38,13 @@ function getCorsHeaders(req: Request) {
       // Allow localhost (any port) for development
       const isLocal = protocol === 'http:' && (hostname === 'localhost' || hostname === '127.0.0.1');
       
-      // Allow production domain with or without www
+      // Allow production domain with or without www. Both sides are normalised
+      // first: the old form `hostname === ('www.' + configuredHostname).replace(/^www\./, '')`
+      // stripped the www. it had just added, so it compared against the bare domain and
+      // silently rejected https://www.thestrandbrand.com — the origin the checkout
+      // page actually sends.
       const configuredHostname = configured ? new URL(configured).hostname : 'thestrandbrand.com';
-      const isProduction = hostname === configuredHostname || hostname === `www.${configuredHostname}`.replace(/^www\./, '');
+      const isProduction = hostname.replace(/^www\./, '') === configuredHostname.replace(/^www\./, '');
       
       // Allow specific Vercel preview deployments for this project
       // Pattern: <VERCEL_TEAM_SLUG>-<branch>-<sha>.vercel.app or <VERCEL_TEAM_SLUG>-git-<branch>-<user>.vercel.app
@@ -519,7 +523,10 @@ for (const item of items) {
       orderNumber: order.order_number,
     }, 200, corsHeaders);
   } catch (err) {
-    console.error(err);
+    // Never log the whole error object: a Postgrest detail can carry the
+    // value that violated a constraint, which for an email/phone unique
+    // index is customer data. Log the status code only.
+    console.error('initialize-payment failed', { name: err?.name, code: err?.code });
     return json({ error: 'Something went wrong starting your payment. Please try again.' }, 500, corsHeaders);
   }
 });

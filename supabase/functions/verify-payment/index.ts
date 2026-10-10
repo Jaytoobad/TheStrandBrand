@@ -26,9 +26,12 @@ function getCorsHeaders(req: Request) {
       // Allow localhost (any port) for development
       const isLocal = protocol === 'http:' && (hostname === 'localhost' || hostname === '127.0.0.1');
       
-      // Allow production domain with or without www
+      // Allow production domain with or without www. Both sides are normalised
+      // first: the old form rejected https://www.thestrandbrand.com because it
+      // stripped the www. it had just prepended and compared against the bare
+      // domain — the origin the checkout page actually sends.
       const configuredHostname = configured ? new URL(configured).hostname : 'thestrandbrand.com';
-      const isProduction = hostname === configuredHostname || hostname === `www.${configuredHostname}`.replace(/^www\./, '');
+      const isProduction = hostname.replace(/^www\./, '') === configuredHostname.replace(/^www\./, '');
       
       // Allow specific Vercel preview deployments for this project
       // Pattern: <VERCEL_TEAM_SLUG>-<branch>-<sha>.vercel.app or <VERCEL_TEAM_SLUG>-git-<branch>-<user>.vercel.app
@@ -103,7 +106,9 @@ Deno.serve(async (req) => {
       status: result.status ?? null,
     }, 200, corsHeaders);
   } catch (err) {
-    console.error(err);
+    // Same as initialize-payment: the error object can contain constraint
+    // values (customer emails/phones), so log the status code only.
+    console.error('verify-payment failed', { name: err?.name, code: err?.code });
     return json({ error: 'Could not verify payment right now. Please try again shortly.' }, 500, corsHeaders);
   }
 });

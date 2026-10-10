@@ -30,3 +30,4 @@ skills-lock.json
 # Site reliability agent runtime state (written by simulate.js / the agent)
 site-agent/simulation-state.json
 site-agent/state.json
+site-agent/test-state.json
