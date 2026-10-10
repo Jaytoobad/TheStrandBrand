@@ -36,6 +36,16 @@
 - Invalid/missing date shows only the original message. TrackOrder's admin-set "Current delivery estimate" line unchanged.
 - Tests: today=2026-10-09 gives 18 Oct 2026 – 22 Oct 2026; month rollover; year rollover; invalid date (15 tests).
 - `npm run build` passes. `npx vitest run` passes (240 tests).
+
+## Phase 3b: Fixes + timeline design — DONE (this chat, branch fix/eta-today-and-timeline)
+- `DeliveryEstimate.jsx`: `orderDate === undefined` now resolves to today's Accra date, so ProductDetails, Cart and Checkout show the estimate without a prop. `orderDate === null` still shows only the original message (OrderConfirmation/TrackOrder while the order loads).
+- `src/lib/estimatedDelivery.js`: all date math and formatting run in `Africa/Accra` via `Intl.DateTimeFormat` (calendar date pulled out first, then +9/+13 calendar days). Format "18 Oct 2026" with no leading zero on the day. 9/13 rule unchanged.
+- Added a 3-step timeline card under the "Estimated Delivery" line: rounded card, blush→cream→sage gradient from brand tokens, one horizontal row (clipboard-check / delivery-van / location-pin inline SVGs, drawn from scratch), connector dashes, ordered list with `aria-label`, dark text for contrast. Compact variant for Cart/Checkout/OrderConfirmation/TrackOrder; icons and font shrink under 480px with labels wrapping and no horizontal scroll.
+- Tests: 18 tests in `estimatedDelivery.test.js` (today=2026-10-09 → 18–22 Oct 2026, month/year rollover, invalid/null/empty/NaN, UTC-5 browser still resolves the Accra calendar date, today string parseable).
+- `npx vitest run` → 14 test files, 243 tests passed. `npm run build` passes.
+- Visual: rendered at 360/768/1280px with a product in the cart — no horizontal overflow on any width, 3 steps on all pages.
+- Merged to main, pushed. `thestrandbrand.com` returns 200. Vercel auto-deploys.
+
 ## Phase 4: Bug sweep — NOT STARTED
 ## Phase 5: Site reliability agent (stays OFF) — NOT STARTED
 ## Phase 6: Final verification and report — NOT STARTED
