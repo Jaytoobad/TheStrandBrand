@@ -285,8 +285,8 @@ export async function updateOrderStatus(orderId, status, note) {
   await logActivity('update_order_status', { orderId, status });
 
 // Send status change notifications to the customer for tracked statuses.
-    // Dispatched and in_transit are excluded — the delivery company handles those updates.
-    if (['paid', 'delivered', 'cancelled', 'refunded'].includes(status)) {
+    // Dispatched and in_transit are excluded â€” the delivery company handles those updates.
+    if (['paid', 'delivered', 'cancelled', 'refunded', 'packaged'].includes(status)) {
       try {
         const { data: order } = await supabase.from('orders').select('id, order_number, customer_name, customer_email, customer_phone, total, delivery_region, delivery_city, delivery_area').eq('id', orderId).single();
         if (order) {
