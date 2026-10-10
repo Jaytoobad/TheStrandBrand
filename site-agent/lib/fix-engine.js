@@ -6,10 +6,12 @@ import fs from 'fs';
 import path from 'path';
 
 export class FixEngine {
-  constructor({ config, stateManager, analyzer }) {
+  constructor({ config, stateManager, analyzer, notifier, healthChecker = null }) {
     this.config = config;
     this.state = stateManager;
     this.analyzer = analyzer;
+    this.notifier = notifier;
+    this.healthChecker = healthChecker;
   }
 
   async executeFix(incident, analysis) {
@@ -19,12 +21,10 @@ export class FixEngine {
 
     this.state.updateIncident(incident.id, { status: 'fixing', fixAction: action });
 
-    // Check if protected area and auto-fix not enabled
     if (incident.protectedArea && !this.config.autoFixProtectedAreas) {
       return this.prepareFixForApproval(incident, analysis);
     }
 
-    // Execute fix based on action
     switch (action) {
       case 'rollback':
         return await this.rollback(incident);
@@ -47,14 +47,13 @@ export class FixEngine {
   async rollback(incident) {
     console.log(`[${incident.id}] Executing rollback...`);
 
-    if (!this.config.git.rollbackToken) {
-      throw new Error('ROLLBACK_TOKEN not configured');
+    const vercel = this.config.vercel;
+    if (!vercel.token || !vercel.projectId) {
+      throw new Error('VERCEL_TOKEN and VERCEL_PROJECT_ID must be configured for rollback');
     }
 
     try {
-      // Trigger rollback via deploy platform (Vercel/Netlify)
-      // This is a placeholder - would call actual rollback API
-      const rollbackResult = await this.triggerRollback();
+      const rollbackResult = await this.triggerRollback(incident);
 
       this.state.updateIncident(incident.id, {
         status: 'rolled-back',
@@ -62,17 +61,96 @@ export class FixEngine {
         fixApplied: 'rollback',
       });
 
+      // Verify fix with health checks
+      if (this.healthChecker) {
+        const verification = await this.verifyFix(incident);
+        if (!verification.healthy) {
+          throw new Error('Rollback succeeded but health checks failed - site still unhealthy');
+        }
+      }
+
+      await this.notifier?.sendAdminAlert(incident, 'rolled_back', { rollbackResult });
+      await this.notifier?.sendCustomerAlerts(incident, 'fixed');
+
       return { success: true, action: 'rollback', result: rollbackResult };
     } catch (e) {
+      await this.notifier?.sendAdminAlert(incident, 'rollback_failed', { error: e.message });
       throw new Error(`Rollback failed: ${e.message}`);
     }
   }
 
-  async triggerRollback() {
-    // Placeholder for actual rollback API call
-    // Would call Vercel/Netlify rollback endpoint
-    console.log('Rollback triggered (placeholder)');
-    return { success: true, method: 'placeholder', message: 'Rollback API would be called here' };
+  async triggerRollback(incident) {
+    const vercel = this.config.vercel;
+    const baseUrl = 'https://api.vercel.com';
+    const headers = {
+      Authorization: `Bearer ${vercel.token}`,
+      'Content-Type': 'application/json',
+    };
+
+    const queryParams = new URLSearchParams();
+    if (vercel.orgId) queryParams.set('teamId', vercel.orgId);
+    queryParams.set('target', 'production');
+    queryParams.set('state', 'READY');
+    queryParams.set('limit', '10');
+
+    const deploymentsUrl = `${baseUrl}/v6/deployments?${queryParams.toString()}`;
+    const deploymentsRes = await fetch(deploymentsUrl, { headers });
+    if (!deploymentsRes.ok) {
+      const text = await deploymentsRes.text();
+      throw new Error(`Failed to list deployments: ${deploymentsRes.status} ${text}`);
+    }
+    const deploymentsData = await deploymentsRes.json();
+    const deployments = deploymentsData.deployments || [];
+
+    if (deployments.length === 0) {
+      throw new Error('No production deployments found');
+    }
+
+    const latestProd = deployments[0];
+    const incidentTime = new Date(incident.createdAt).getTime();
+    const latestDeployTime = new Date(latestProd.createdAt).getTime();
+    const windowMs = (vercel.rollbackWindowMinutes || 60) * 60 * 1000;
+
+    if (incidentTime - latestDeployTime > windowMs) {
+      throw new Error(`Incident started ${Math.round((incidentTime - latestDeployTime) / 60000)} min after latest deployment, exceeds rollback window (${vercel.rollbackWindowMinutes} min)`);
+    }
+
+    const recentRollbacks = this.state.getRecentRollbacks(1);
+    if (recentRollbacks.length > 0) {
+      const lastRollback = recentRollbacks[recentRollbacks.length - 1];
+      const minutesAgo = Math.round((Date.now() - new Date(lastRollback.timestamp).getTime()) / 60000);
+      throw new Error(`Rollback attempted ${minutesAgo} min ago (max 1 per hour). Alerting admins instead.`);
+    }
+
+    const previousDeployment = deployments.find(d => d.uid !== latestProd.uid);
+    if (!previousDeployment) {
+      throw new Error('No previous deployment available to roll back to');
+    }
+
+    const rollbackUrl = `${baseUrl}/v1/projects/${vercel.projectId}/rollback/${previousDeployment.uid}`;
+    const rollbackQuery = vercel.orgId ? `?teamId=${vercel.orgId}` : '';
+    const rollbackRes = await fetch(`${rollbackUrl}${rollbackQuery}`, {
+      method: 'POST',
+      headers,
+    });
+
+    if (!rollbackRes.ok) {
+      const text = await rollbackRes.text();
+      throw new Error(`Rollback API failed: ${rollbackRes.status} ${text}`);
+    }
+
+    const rollbackData = await rollbackRes.json();
+    console.log(`[${incident.id}] Rollback triggered to deployment ${previousDeployment.uid}`);
+
+    this.state.recordRollback(incident.id, previousDeployment.uid);
+
+    return {
+      success: true,
+      method: 'vercel-rollback',
+      fromDeployment: latestProd.uid,
+      toDeployment: previousDeployment.uid,
+      rollbackData,
+    };
   }
 
   async applyCodeFix(incident, analysis) {
@@ -82,26 +160,20 @@ export class FixEngine {
     const { selected } = analysis;
 
     try {
-      // 1. Create fix branch
       await this.gitCreateBranch(fixBranch);
 
-      // 2. Generate and apply fix (placeholder - would use AI to generate actual fix)
       const fixResult = await this.generateAndApplyFix(incident, analysis);
 
-      // 3. Add regression test
       await this.addRegressionTest(incident, analysis);
 
-      // 4. Run build, lint, tests
       const testResult = await this.runVerification();
 
       if (!testResult.success) {
         throw new Error(`Verification failed: ${testResult.error}`);
       }
 
-      // 5. Commit and push
       await this.gitCommitAndPush(fixBranch, `fix: resolve incident ${incident.id} - ${selected.cause}`);
 
-      // 6. Deploy (or create PR for review if protected)
       if (incident.protectedArea && !this.config.autoFixProtectedAreas) {
         await this.createPullRequest(fixBranch, incident, analysis);
         return { success: true, action: 'pr-created', branch: fixBranch, requiresApproval: true };
@@ -110,15 +182,12 @@ export class FixEngine {
         return { success: true, action: 'code-fix', branch: fixBranch, deployResult };
       }
     } catch (e) {
-      // Cleanup on failure
       await this.gitCleanup(fixBranch);
       throw e;
     }
   }
 
   async generateAndApplyFix(incident, analysis) {
-    // Placeholder - in real implementation, would use AI to generate actual code changes
-    // For now, create a minimal fix file documenting the issue
     const fixDir = path.join(process.cwd(), 'site-agent', 'fixes', incident.id);
     if (!fs.existsSync(fixDir)) fs.mkdirSync(fixDir, { recursive: true });
 
@@ -144,7 +213,6 @@ export class FixEngine {
   }
 
   async addRegressionTest(incident, analysis) {
-    // Placeholder - would generate actual test file
     const testDir = path.join(process.cwd(), 'site-agent', 'fixes', incident.id);
     if (!fs.existsSync(testDir)) fs.mkdirSync(testDir, { recursive: true });
 
@@ -168,21 +236,16 @@ describe('Incident ${incident.id} regression', () => {
 
   async runVerification() {
     try {
-      // Run build
       execSync('npm run build', { stdio: 'pipe', timeout: 120000 });
 
-      // Run lint if available
       try {
         execSync('npm run lint', { stdio: 'pipe', timeout: 60000 });
       } catch {
-        // Lint not configured, skip
       }
 
-      // Run tests if available
       try {
         execSync('npm run test', { stdio: 'pipe', timeout: 120000 });
       } catch {
-        // Tests not configured, skip
       }
 
       return { success: true };
@@ -193,26 +256,22 @@ describe('Incident ${incident.id} regression', () => {
 
   async waitAndRetry(incident) {
     console.log(`[${incident.id}] Waiting for external dependency to recover...`);
-    // Wait 60 seconds and re-check
     await new Promise(r => setTimeout(r, 60000));
     return { success: true, action: 'wait-and-retry', note: 'Waited 60s, will re-check health' };
   }
 
   async failover(incident) {
     console.log(`[${incident.id}] Attempting failover...`);
-    // Placeholder for failover logic
     return { success: false, action: 'failover', error: 'Failover not implemented' };
   }
 
   async toggleFeatureFlag(incident, analysis) {
     console.log(`[${incident.id}] Toggling feature flag...`);
-    // Placeholder for feature flag toggle
     return { success: true, action: 'feature-flag', note: 'Feature flag toggle not implemented' };
   }
 
   async fixConfig(incident, analysis) {
     console.log(`[${incident.id}] Fixing configuration...`);
-    // Placeholder for config fix
     return { success: false, action: 'fix-config', error: 'Config fix not implemented' };
   }
 
@@ -233,7 +292,6 @@ describe('Incident ${incident.id} regression', () => {
   }
 
   async createPullRequest(branch, incident, analysis) {
-    // Placeholder for PR creation via GitHub API
     console.log(`Would create PR for branch ${branch}`);
     return { success: true, prUrl: 'https://github.com/.../pull/...' };
   }
@@ -242,12 +300,10 @@ describe('Incident ${incident.id} regression', () => {
     if (!this.config.git.deployToken) {
       throw new Error('DEPLOY_TOKEN not configured');
     }
-    // Placeholder for deploy via Vercel/Netlify
     console.log(`Would deploy branch ${branch}`);
     return { success: true, method: 'placeholder', message: 'Deploy API would be called here' };
   }
 
-  // Git helpers
   async gitCreateBranch(branch) {
     execSync(`git checkout -b ${branch}`, { stdio: 'pipe' });
   }
@@ -263,15 +319,20 @@ describe('Incident ${incident.id} regression', () => {
       execSync(`git checkout main`, { stdio: 'pipe' });
       execSync(`git branch -D ${branch}`, { stdio: 'pipe' });
     } catch {
-      // Ignore cleanup errors
     }
   }
 
   async verifyFix(incident) {
     console.log(`[${incident.id}] Verifying fix with health checks...`);
-    // Would re-run health checks here
-    // For now, return success placeholder
-    return { success: true, healthy: true };
+    if (!this.healthChecker) {
+      console.warn(`[${incident.id}] No health checker available, skipping verification`);
+      return { success: true, healthy: true, note: 'No health checker configured' };
+    }
+    const results = await this.healthChecker.runHealthChecks();
+    const summary = this.healthChecker.getSummary();
+    const healthy = summary.criticalFailed === 0;
+    console.log(`[${incident.id}] Health check: ${summary.passed}/${summary.total} passed, ${summary.criticalFailed} critical failures`);
+    return { success: true, healthy, summary };
   }
 }
 

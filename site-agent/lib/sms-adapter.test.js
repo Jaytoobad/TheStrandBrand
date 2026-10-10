@@ -77,7 +77,8 @@ describe('SasuSyncSmsAdapter', () => {
       text: () => Promise.resolve(JSON.stringify({
         success: true,
         balance: { deducted: 1, remaining: 1649 },
-        data: { recipients_count: 1, status: 'queued', job_id: 'job-123' },
+        data: { recipients_count: 1, status: 'queued', task_id: 'job-123' },
+        task_id: 'job-123',
       })),
     });
 
@@ -99,6 +100,27 @@ describe('SasuSyncSmsAdapter', () => {
       recipients: ['233552148347'],
       message: 'Test message',
     });
+  });
+
+  it('parses actual API response with task_id at top level', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      text: () => Promise.resolve(JSON.stringify({
+        success: true,
+        balance: { deducted: 1, remaining: 73906 },
+        data: { recipients_count: 1, status: 'queued', task_id: '8580116b-c2e1-4a36-9dc6-9309b7d528e9', encoding: 'gsm', message_segments: 1, total_credits_used: 1 },
+        task_id: '8580116b-c2e1-4a36-9dc6-9309b7d528e9',
+        key_usage: { sms: 1 },
+        charged: { amount: 0.02, currency: 'GHS' },
+      })),
+    });
+
+    const result = await adapter.send({ to: '+233552148347', message: 'Test message' });
+
+    expect(result.success).toBe(true);
+    expect(result.jobId).toBe('8580116b-c2e1-4a36-9dc6-9309b7d528e9');
+    expect(result.status).toBe('queued');
+    expect(result.balanceRemaining).toBe(73906);
   });
 
   it('rejects when HTTP 2xx but success=false', async () => {

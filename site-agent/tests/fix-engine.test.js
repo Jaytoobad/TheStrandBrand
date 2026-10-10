@@ -1,7 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FixEngine } from '../lib/fix-engine.js';
 import { StateManager } from '../lib/state.js';
 import { Analyzer } from '../lib/analyzer.js';
+
+const mockFetch = vi.fn();
+global.fetch = mockFetch;
 
 describe('FixEngine', () => {
   let fixEngine;
@@ -15,6 +18,12 @@ describe('FixEngine', () => {
       mainBranch: 'main',
       deployToken: 'test-deploy-token',
       rollbackToken: 'test-rollback-token',
+    },
+    vercel: {
+      token: 'test-vercel-token',
+      projectId: 'test-project-id',
+      orgId: 'test-org-id',
+      rollbackWindowMinutes: 60,
     },
     ai: {
       apiKey: '',
@@ -30,11 +39,18 @@ describe('FixEngine', () => {
   beforeEach(() => {
     stateManager = new StateManager({ stateFile: config.paths.stateFile });
     stateManager.state.incidents = {};
+    stateManager.state.dailyCounters = {};
+    stateManager.state.rollbacks = [];
     stateManager.save();
 
     analyzer = new Analyzer({ config, stateManager });
     fixEngine = new FixEngine({ config, stateManager, analyzer });
     vi.resetAllMocks();
+    mockFetch.mockReset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('executeFix', () => {
@@ -72,6 +88,21 @@ describe('FixEngine', () => {
         },
       };
 
+mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            deployments: [
+              { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+              { uid: 'dpl_previous', createdAt: new Date(Date.now() - 100000).toISOString(), readyState: 'READY' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ success: true }),
+        });
+
       const result = await fixEngine.executeFix(incident, analysis);
 
       expect(result.success).toBe(true);
@@ -79,17 +110,17 @@ describe('FixEngine', () => {
       expect(result.result).toBeDefined();
     });
 
-    it('throws if rollback token not configured', async () => {
-      const configNoToken = { ...config, git: { ...config.git, rollbackToken: '' } };
-      const engineNoToken = new FixEngine({ config: configNoToken, stateManager, analyzer });
+    it('throws if Vercel config missing for rollback', async () => {
+      const configNoVercel = { ...config, vercel: { ...config.vercel, token: '', projectId: '' } };
+      const engineNoVercel = new FixEngine({ config: configNoVercel, stateManager, analyzer });
 
       const incident = stateManager.createIncident({ id: 'inc-test-123', trigger: 'home' });
       const analysis = {
         selected: { cause: 'Regression', solution: { action: 'rollback', description: 'Rollback', risk: 'low' } },
       };
 
-      await expect(engineNoToken.executeFix(incident, analysis))
-        .rejects.toThrow('ROLLBACK_TOKEN not configured');
+      await expect(engineNoVercel.executeFix(incident, analysis))
+        .rejects.toThrow('VERCEL_TOKEN and VERCEL_PROJECT_ID must be configured');
     });
 
     it('executes wait-and-retry for external dependency', async () => {
@@ -98,7 +129,6 @@ describe('FixEngine', () => {
         selected: { cause: 'External API down', solution: { action: 'wait-and-retry', description: 'Wait for recovery', risk: 'low' } },
       };
 
-      // Mock setTimeout to be instant
       vi.useFakeTimers();
       const promise = fixEngine.executeFix(incident, analysis);
       await vi.runAllTimersAsync();
@@ -132,9 +162,275 @@ describe('FixEngine', () => {
     });
   });
 
+  describe('triggerRollback', () => {
+    it('calls correct Vercel rollback endpoint with Authorization header', async () => {
+      const incident = stateManager.createIncident({
+        id: 'inc-test-123',
+        trigger: 'home',
+        protectedArea: false,
+        createdAt: new Date().toISOString(),
+      });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            deployments: [
+              { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+              { uid: 'dpl_previous', createdAt: new Date(Date.now() - 100000).toISOString(), readyState: 'READY' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ success: true }),
+        });
+
+      const result = await fixEngine.triggerRollback(incident);
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(mockFetch).toHaveBeenNthCalledWith(1,
+        'https://api.vercel.com/v6/deployments?teamId=test-org-id&target=production&state=READY&limit=10',
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: 'Bearer test-vercel-token',
+            'Content-Type': 'application/json',
+          }),
+        })
+      );
+      expect(mockFetch).toHaveBeenNthCalledWith(2,
+        'https://api.vercel.com/v1/projects/test-project-id/rollback/dpl_previous?teamId=test-org-id',
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({
+            Authorization: 'Bearer test-vercel-token',
+            'Content-Type': 'application/json',
+          }),
+        })
+      );
+      expect(result.success).toBe(true);
+      expect(result.toDeployment).toBe('dpl_previous');
+    });
+
+    it('uses rollback endpoint (not promote) for reverting to previous production deployment', async () => {
+      const incident = stateManager.createIncident({
+        id: 'inc-test-123',
+        trigger: 'home',
+        createdAt: new Date().toISOString(),
+      });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            deployments: [
+              { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+              { uid: 'dpl_previous', createdAt: new Date(Date.now() - 100000).toISOString(), readyState: 'READY' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ success: true }),
+        });
+
+      await fixEngine.triggerRollback(incident);
+
+      const rollbackCall = mockFetch.mock.calls[1];
+      expect(rollbackCall[0]).toContain('/v1/projects/test-project-id/rollback/dpl_previous');
+      expect(rollbackCall[1].method).toBe('POST');
+    });
+
+    it('throws if incident outside rollback window', async () => {
+      const incident = stateManager.createIncident({
+        id: 'inc-test-123',
+        trigger: 'home',
+        createdAt: new Date(Date.now() - 3540000).toISOString(),
+      });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            deployments: [
+              { uid: 'dpl_latest', createdAt: new Date(Date.now() - 7200000).toISOString(), readyState: 'READY' },
+              { uid: 'dpl_previous', createdAt: new Date(Date.now() - 7300000).toISOString(), readyState: 'READY' },
+            ],
+          }),
+        });
+
+      await expect(fixEngine.triggerRollback(incident))
+        .rejects.toThrow('exceeds rollback window');
+    });
+
+    it('throws if rollback attempted within 1 hour of previous rollback', async () => {
+      const incident = stateManager.createIncident({
+        id: 'inc-test-123',
+        trigger: 'home',
+        createdAt: new Date().toISOString(),
+      });
+
+      stateManager.recordRollback('inc-old', 'dpl_old');
+      const recentRollback = stateManager.getRecentRollbacks(1);
+      recentRollback[0].timestamp = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+      stateManager.save();
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          deployments: [
+            { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+            { uid: 'dpl_previous', createdAt: new Date(Date.now() - 100000).toISOString(), readyState: 'READY' },
+          ],
+        }),
+      });
+
+      await expect(fixEngine.triggerRollback(incident))
+        .rejects.toThrow('max 1 per hour');
+    });
+
+    it('throws if no previous deployment available', async () => {
+      const incident = stateManager.createIncident({
+        id: 'inc-test-123',
+        trigger: 'home',
+        createdAt: new Date().toISOString(),
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          deployments: [
+            { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+          ],
+        }),
+      });
+
+      await expect(fixEngine.triggerRollback(incident))
+        .rejects.toThrow('No previous deployment available');
+    });
+
+    it('throws if rollback API fails', async () => {
+      const incident = stateManager.createIncident({
+        id: 'inc-test-123',
+        trigger: 'home',
+        createdAt: new Date().toISOString(),
+      });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            deployments: [
+              { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+              { uid: 'dpl_previous', createdAt: new Date(Date.now() - 100000).toISOString(), readyState: 'READY' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 500,
+          text: async () => 'Internal Server Error',
+        });
+
+      await expect(fixEngine.triggerRollback(incident))
+        .rejects.toThrow('Rollback API failed: 500');
+    });
+
+    it('throws if deployments list API fails', async () => {
+      const incident = stateManager.createIncident({
+        id: 'inc-test-123',
+        trigger: 'home',
+        createdAt: new Date().toISOString(),
+      });
+
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        text: async () => 'Unauthorized',
+      });
+
+      await expect(fixEngine.triggerRollback(incident))
+        .rejects.toThrow('Failed to list deployments: 401');
+    });
+
+    it('includes teamId query parameter when orgId is configured', async () => {
+      const incident = stateManager.createIncident({
+        id: 'inc-test-123',
+        trigger: 'home',
+        createdAt: new Date().toISOString(),
+      });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            deployments: [
+              { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+              { uid: 'dpl_previous', createdAt: new Date(Date.now() - 100000).toISOString(), readyState: 'READY' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ success: true }),
+        });
+
+      await fixEngine.triggerRollback(incident);
+
+      expect(mockFetch.mock.calls[0][0]).toContain('teamId=test-org-id');
+      expect(mockFetch.mock.calls[1][0]).toContain('teamId=test-org-id');
+    });
+
+    it('works without orgId (no teamId query param)', async () => {
+      const configNoOrg = { ...config, vercel: { ...config.vercel, orgId: '' } };
+      const engineNoOrg = new FixEngine({ config: configNoOrg, stateManager, analyzer });
+
+      const incident = stateManager.createIncident({
+        id: 'inc-test-123',
+        trigger: 'home',
+        createdAt: new Date().toISOString(),
+      });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            deployments: [
+              { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+              { uid: 'dpl_previous', createdAt: new Date(Date.now() - 100000).toISOString(), readyState: 'READY' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ success: true }),
+        });
+
+      await engineNoOrg.triggerRollback(incident);
+
+      expect(mockFetch.mock.calls[0][0]).not.toContain('teamId=');
+      expect(mockFetch.mock.calls[1][0]).not.toContain('teamId=');
+    });
+  });
+
   describe('rollback', () => {
-    it('updates incident status to rolled-back', async () => {
+    it('updates incident status to rolled-back on success', async () => {
       const incident = stateManager.createIncident({ id: 'inc-test-123', trigger: 'home' });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            deployments: [
+              { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+              { uid: 'dpl_previous', createdAt: new Date(Date.now() - 100000).toISOString(), readyState: 'READY' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ success: true }),
+        });
 
       await fixEngine.rollback(incident);
 
@@ -142,6 +438,34 @@ describe('FixEngine', () => {
       expect(updated.status).toBe('rolled-back');
       expect(updated.rollbackResult).toBeDefined();
       expect(updated.fixApplied).toBe('rollback');
+    });
+
+    it('fails if health check fails after rollback', async () => {
+      const mockHealthChecker = {
+        runHealthChecks: vi.fn().mockResolvedValue([]),
+        getSummary: vi.fn().mockReturnValue({ passed: 0, total: 2, criticalFailed: 1 }),
+      };
+      const engineWithHealth = new FixEngine({ config, stateManager, analyzer, healthChecker: mockHealthChecker });
+
+      const incident = stateManager.createIncident({ id: 'inc-test-123', trigger: 'home' });
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            deployments: [
+              { uid: 'dpl_latest', createdAt: new Date().toISOString(), readyState: 'READY' },
+              { uid: 'dpl_previous', createdAt: new Date(Date.now() - 100000).toISOString(), readyState: 'READY' },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ success: true }),
+        });
+
+      await expect(engineWithHealth.rollback(incident))
+        .rejects.toThrow('Rollback succeeded but health checks failed');
     });
   });
 
@@ -166,22 +490,43 @@ describe('FixEngine', () => {
     });
   });
 
-  describe('runVerification', () => {
-    it('runs build command', async () => {
-      const execSync = vi.fn().mockReturnValue(Buffer.from(''));
-      vi.doMock('child_process', () => ({ execSync }));
-      // Note: This test would need the module to be reloaded with mocked child_process
-      // For now, we test the logic structure
-      expect(typeof fixEngine.runVerification).toBe('function');
-    });
-  });
-
   describe('verifyFix', () => {
-    it('returns healthy true (placeholder)', async () => {
+    it('returns healthy false when health checker reports critical failures', async () => {
+      const mockHealthChecker = {
+        runHealthChecks: vi.fn().mockResolvedValue([]),
+        getSummary: vi.fn().mockReturnValue({ passed: 0, total: 2, criticalFailed: 1 }),
+      };
+      const engineWithHealth = new FixEngine({ config, stateManager, analyzer, healthChecker: mockHealthChecker });
+
       const incident = stateManager.createIncident({ id: 'inc-test-123', trigger: 'home' });
-      const result = await fixEngine.verifyFix(incident);
+      const result = await engineWithHealth.verifyFix(incident);
+
+      expect(result.success).toBe(true);
+      expect(result.healthy).toBe(false);
+      expect(result.summary.criticalFailed).toBe(1);
+    });
+
+    it('returns healthy true when all checks pass', async () => {
+      const mockHealthChecker = {
+        runHealthChecks: vi.fn().mockResolvedValue([]),
+        getSummary: vi.fn().mockReturnValue({ passed: 5, total: 5, criticalFailed: 0 }),
+      };
+      const engineWithHealth = new FixEngine({ config, stateManager, analyzer, healthChecker: mockHealthChecker });
+
+      const incident = stateManager.createIncident({ id: 'inc-test-123', trigger: 'home' });
+      const result = await engineWithHealth.verifyFix(incident);
+
       expect(result.success).toBe(true);
       expect(result.healthy).toBe(true);
+    });
+
+    it('returns healthy true with note when no health checker', async () => {
+      const incident = stateManager.createIncident({ id: 'inc-test-123', trigger: 'home' });
+      const result = await fixEngine.verifyFix(incident);
+
+      expect(result.success).toBe(true);
+      expect(result.healthy).toBe(true);
+      expect(result.note).toBe('No health checker configured');
     });
   });
 
@@ -189,7 +534,6 @@ describe('FixEngine', () => {
     it('gitCleanup handles errors gracefully', async () => {
       const execSync = vi.fn().mockImplementation(() => { throw new Error('git error'); });
       vi.doMock('child_process', () => ({ execSync }));
-      // Test that it doesn't throw
       await expect(fixEngine.gitCleanup('test-branch')).resolves.toBeUndefined();
     });
   });

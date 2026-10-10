@@ -23,7 +23,7 @@ export class SiteReliabilityAgent {
     this.healthChecker = new HealthChecker({ config, supabaseClient: this.getSupabaseClient() });
     this.incidentDetector = new IncidentDetector({ config, stateManager: this.state });
     this.analyzer = new Analyzer({ config, stateManager: this.state });
-    this.fixEngine = new FixEngine({ config, stateManager: this.state, analyzer: this.analyzer });
+    this.fixEngine = new FixEngine({ config, stateManager: this.state, analyzer: this.analyzer, healthChecker: this.healthChecker });
     this.running = false;
   }
 
