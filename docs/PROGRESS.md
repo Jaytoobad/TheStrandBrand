@@ -76,5 +76,14 @@
   next to `site-agent/state.json`. Tests still write to the same path at runtime, so all 244 pass.
 - Edge Functions `initialize-payment` and `verify-payment` changed → deployed after merge.
 
+## Phase 4b: Test stability — DONE (this chat, branch fix/test-stability)
+- Ran `npx vitest run` 3× in a row: all 14 test files, 244 tests passed each time.
+- Run 1: "Test Files  14 passed (14) | Tests  244 passed (244)"
+- Run 2: "Test Files  14 passed (14) | Tests  244 passed (244)"
+- Run 3: "Test Files  14 passed (14) | Tests  244 passed (244)"
+- Ran `npx vitest run --no-file-parallelism`: "Test Files  14 passed (14) | Tests  244 passed (244)"
+- `npm run build` passes (built in ~2.5s).
+- No test code changes were needed; the prior untracking of `test-state.json` and existing afterEach cleanup in test files were already sufficient.
+
 ## Phase 5: Site reliability agent (stays OFF) — NOT STARTED
 ## Phase 6: Final verification and report — NOT STARTED
