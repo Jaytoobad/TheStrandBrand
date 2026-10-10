@@ -48,8 +48,16 @@ describe('StateManager', () => {
   });
 
   it('updateIncident updates fields and timestamp', () => {
+    vi.useFakeTimers();
+    const startTime = new Date('2024-01-01T00:00:00Z');
+    vi.setSystemTime(startTime);
+
     stateManager.createIncident({ id: 'inc-test-123', trigger: 'home' });
+
+    vi.setSystemTime(new Date(startTime.getTime() + 1000));
     const updated = stateManager.updateIncident('inc-test-123', { status: 'confirmed', severity: 'critical' });
+
+    vi.useRealTimers();
 
     expect(updated.status).toBe('confirmed');
     expect(updated.severity).toBe('critical');
