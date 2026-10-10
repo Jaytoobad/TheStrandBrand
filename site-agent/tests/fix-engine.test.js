@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FixEngine } from '../lib/fix-engine.js';
 import { StateManager } from '../lib/state.js';
 import { Analyzer } from '../lib/analyzer.js';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
@@ -10,6 +13,7 @@ describe('FixEngine', () => {
   let fixEngine;
   let stateManager;
   let analyzer;
+  let stateFile;
   const config = {
     autoFixEnabled: true,
     autoFixProtectedAreas: false,
@@ -32,11 +36,13 @@ describe('FixEngine', () => {
       maxTokensPerRequest: 4000,
     },
     paths: {
-      stateFile: './site-agent/test-state.json',
+      stateFile,
     },
   };
 
   beforeEach(() => {
+    stateFile = path.join(os.tmpdir(), `test-state-fixengine-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    config.paths.stateFile = stateFile;
     stateManager = new StateManager({ stateFile: config.paths.stateFile });
     stateManager.state.incidents = {};
     stateManager.state.dailyCounters = {};
@@ -50,7 +56,9 @@ describe('FixEngine', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
+    if (fs.existsSync(stateFile)) fs.unlinkSync(stateFile);
   });
 
   describe('executeFix', () => {

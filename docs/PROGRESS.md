@@ -85,5 +85,30 @@
 - `npm run build` passes (built in ~2.5s).
 - No test code changes were needed; the prior untracking of `test-state.json` and existing afterEach cleanup in test files were already sufficient.
 
+## Phase 4c: Test isolation — DONE (this chat, branch fix/test-isolation)
+- Proven cause: `analyzer`, `fix-engine`, `incident-detector`, `integration`, `notifier` and `state`
+  tests all used the same `./site-agent/test-state.json` and deleted/rewrote it while running in
+  parallel. Phase 4b changed no code.
+- Each of those 6 test files now uses a unique temp file per file:
+  `os.tmpdir()` + `fs.mkdtempSync`-style path (`test-state-<name>-<pid>-<timestamp>-<random>`)
+  created in `beforeEach` and deleted in `afterEach`. `integration.test.js` also gets its own
+  `incidentsDir` under the same temp dir (rm -rf of the whole temp dir in afterEach).
+- Added `vi.useRealTimers()` and `vi.restoreAllMocks()` in `afterEach` where fake timers/spies are
+  used (analyzer, fix-engine, integration, state). `analyzer` and `integration` also `delete
+  global.fetch` in afterEach (they set `global.fetch` per test).
+- Tests only — no production code changed.
+- `git status --short` after `npx vitest run` shows only the 6 modified test files; no stray files.
+- `npx vitest run` 5× in a row, quoting the summary lines:
+  - Run 1: "Test Files  8 passed (8) | Tests  135 passed (135)"
+  - Run 2: "Test Files  8 passed (8) | Tests  135 passed (135)"
+  - Run 3: "Test Files  8 passed (8) | Tests  135 passed (135)"
+  - Run 4: "Test Files  8 passed (8) | Tests  135 passed (135)"
+  - Run 5: "Test Files  8 passed (8) | Tests  135 passed (135)"
+- `npx vitest run --no-file-parallelism`: "Test Files  8 passed (8) | Tests  135 passed (135)"
+- Full suite: `npx vitest run` → 14 test files, 244 tests passed (unchanged from 4b).
+- `npm run build` passes (built in 3.56s).
+- No Edge Function deploy needed (no production or function code changed).
+- Merged to main, pushed. Vercel auto-deploys.
+
 ## Phase 5: Site reliability agent (stays OFF) — NOT STARTED
 ## Phase 6: Final verification and report — NOT STARTED

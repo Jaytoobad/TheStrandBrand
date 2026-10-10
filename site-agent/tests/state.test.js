@@ -1,25 +1,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { StateManager } from '../lib/state.js';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-
-const TEST_STATE_FILE = './site-agent/test-state.json';
 
 describe('StateManager', () => {
   let stateManager;
+  let TEST_STATE_FILE;
 
   beforeEach(() => {
-    // Clean up any existing test state file
-    if (fs.existsSync(TEST_STATE_FILE)) {
-      fs.unlinkSync(TEST_STATE_FILE);
-    }
+    TEST_STATE_FILE = path.join(os.tmpdir(), `test-state-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     stateManager = new StateManager({ stateFile: TEST_STATE_FILE });
   });
 
   afterEach(() => {
-    if (fs.existsSync(TEST_STATE_FILE)) {
-      fs.unlinkSync(TEST_STATE_FILE);
-    }
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    if (fs.existsSync(TEST_STATE_FILE)) fs.unlinkSync(TEST_STATE_FILE);
   });
 
   it('creates default state on init', () => {

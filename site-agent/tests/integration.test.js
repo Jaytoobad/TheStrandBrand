@@ -3,10 +3,14 @@ import { SiteReliabilityAgent } from '../index.js';
 import { StateManager } from '../lib/state.js';
 import { DryRunSmsAdapter } from '../lib/sms-adapter.js';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 describe('SiteReliabilityAgent - Integration', () => {
   let agent;
   let stateManager;
+  let stateFile;
+  let incidentsDir;
   const config = {
     enabled: true,
     autoFixEnabled: false, // Default to diagnose-only for safety
@@ -32,17 +36,22 @@ describe('SiteReliabilityAgent - Integration', () => {
     },
     supabase: { url: '', serviceRoleKey: '' },
     siteUrl: 'https://example.com',
-    paths: { stateFile: './site-agent/test-state.json', incidentsDir: './site-agent/incidents' },
+    paths: { stateFile, incidentsDir },
     ai: { apiKey: '', model: 'gpt-4o-mini', dailyCostCapUsd: 10 },
     git: { repoUrl: '', mainBranch: 'main', deployToken: '', rollbackToken: '' },
     limits: { maxIncidentsPerDay: 50, maxFixAttemptsPerIncident: 3, maxAnalysisRetries: 2 },
   };
 
   beforeEach(() => {
-    // Clean up test files
-    if (fs.existsSync('./site-agent/test-state.json')) {
-      fs.unlinkSync('./site-agent/test-state.json');
-    }
+    const tmp = path.join(os.tmpdir(), `test-integration-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    stateFile = path.join(tmp, 'test-state.json');
+    incidentsDir = path.join(tmp, 'incidents');
+    config.paths.stateFile = stateFile;
+    config.paths.incidentsDir = incidentsDir;
+
+    if (fs.existsSync(tmp)) fs.rmSync(tmp, { recursive: true, force: true });
+    fs.mkdirSync(tmp, { recursive: true });
+
     stateManager = new StateManager({ stateFile: config.paths.stateFile });
     stateManager.state.incidents = {};
     stateManager.state.dailyCounters = {};
@@ -53,9 +62,11 @@ describe('SiteReliabilityAgent - Integration', () => {
   });
 
   afterEach(() => {
-    if (fs.existsSync('./site-agent/test-state.json')) {
-      fs.unlinkSync('./site-agent/test-state.json');
-    }
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    delete global.fetch;
+    const tmp = path.dirname(stateFile);
+    if (fs.existsSync(tmp)) fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   it('returns skipped when disabled', async () => {

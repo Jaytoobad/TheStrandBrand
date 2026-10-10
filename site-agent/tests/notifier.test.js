@@ -1,12 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Notifier } from '../lib/notifier.js';
 import { StateManager } from '../lib/state.js';
 import { DryRunSmsAdapter } from '../lib/sms-adapter.js';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 describe('Notifier', () => {
   let notifier;
   let stateManager;
   let smsAdapter;
+  let stateFile;
   const config = {
     sms: {
       adminPhone: '+233541988028',
@@ -21,11 +25,13 @@ describe('Notifier', () => {
       serviceRoleKey: '',
     },
     paths: {
-      stateFile: './site-agent/test-state.json',
+      stateFile,
     },
   };
 
   beforeEach(() => {
+    stateFile = path.join(os.tmpdir(), `test-state-notifier-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    config.paths.stateFile = stateFile;
     stateManager = new StateManager({ stateFile: config.paths.stateFile });
     stateManager.state.incidents = {};
     stateManager.state.dailyCounters = {};
@@ -33,6 +39,12 @@ describe('Notifier', () => {
 
     smsAdapter = new DryRunSmsAdapter();
     notifier = new Notifier({ config, smsAdapter, stateManager });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    if (fs.existsSync(stateFile)) fs.unlinkSync(stateFile);
   });
 
   describe('sendAdminAlert', () => {
