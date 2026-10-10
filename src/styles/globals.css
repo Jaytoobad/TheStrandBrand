@@ -874,6 +874,88 @@ html, body { overflow-x: hidden; }
 }
 .delivery-estimate strong { color: var(--color-black); font-size: 0.84rem; }
 .delivery-estimate.compact { margin: 8px 0 14px; padding: 10px 12px; font-size: 0.82rem; }
+
+/* ===== DELIVERY TIMELINE CARD =====
+   A single horizontal row of three steps joined by connector lines, on a
+   soft gradient (blush -> cream -> sage) pulled from the brand tokens.
+   Mobile: icons and text shrink, labels wrap, and the row never scrolls. */
+.delivery-timeline-card {
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg,
+    var(--color-blush) 0%,
+    var(--color-cream) 45%,
+    color-mix(in srgb, var(--color-success) 32%, var(--color-cream)) 100%);
+  box-shadow: var(--shadow-sm);
+  padding: 6px;
+}
+.delivery-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  overflow-x: hidden;
+}
+.delivery-timeline-step {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.delivery-timeline-step-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px;
+  width: 100%;
+  text-align: center;
+}
+.delivery-timeline-step-inner .delivery-timeline-icon {
+  color: var(--color-brown);
+  display: block;
+  line-height: 1;
+}
+.delivery-timeline-date {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.delivery-timeline-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.delivery-timeline-connector {
+  flex: 0 0 28px;
+  height: 2px;
+  align-self: center;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--color-gold) 0 6px,
+    transparent 6px 10px
+  );
+  margin: 0 -1px;
+}
+.delivery-timeline.compact .delivery-timeline-step-inner { padding: 6px 4px; gap: 4px; }
+.delivery-timeline.compact .delivery-timeline-icon { width: 18px !important; height: 18px !important; }
+.delivery-timeline.compact .delivery-timeline-date { font-size: 0.66rem; }
+.delivery-timeline.compact .delivery-timeline-label { font-size: 0.6rem; }
+.delivery-timeline.compact .delivery-timeline-connector { flex: 0 0 20px; }
+
+@media (max-width: 480px) {
+  .delivery-timeline-step-inner { padding: 7px 3px; gap: 3px; }
+  .delivery-timeline-icon { width: 18px !important; height: 18px !important; }
+  .delivery-timeline-date { font-size: 0.64rem; }
+  .delivery-timeline-label { font-size: 0.58rem; }
+  .delivery-timeline-connector { flex: 0 0 14px; }
+  .delivery-timeline.compact .delivery-timeline-icon { width: 16px !important; height: 16px !important; }
+}
 .product-description { max-width: 58ch; color: var(--color-text-muted); line-height: 1.7; margin-bottom: 24px; }
 
 .option-group { margin-bottom: 20px; }
