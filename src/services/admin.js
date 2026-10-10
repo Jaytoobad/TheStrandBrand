@@ -284,10 +284,40 @@ export async function updateOrderStatus(orderId, status, note) {
   await supabase.from('order_status_history').insert({ order_id: orderId, status, note });
   await logActivity('update_order_status', { orderId, status });
 
-// Send status change notifications to the customer for tracked statuses.
-    // Dispatched and in_transit are excluded â€” the delivery company handles those updates.
-    if (['paid', 'delivered', 'cancelled', 'refunded', 'packaged'].includes(status)) {
-      try {
+  // Send status change notifications to the customer for tracked statuses.
+  // Dispatched and in_transit are excluded — the delivery company handles those updates.
+  if (['paid', 'delivered', 'cancelled', 'refunded', 'packaged'].includes(status)) {
+    try {
+      // Send-once for 'packaged': do not send if an earlier 'packaged' row exists in history.
+      // The current update's own row was just inserted, so we check for any 'packaged' row
+      // with an earlier created_at (or simply count > 1 after the insert).
+      if (status === 'packaged') {
+        const { data: previousPackaged, error: historyError } = await supabase
+          .from('order_status_history')
+          .select('created_at')
+          .eq('order_id', orderId)
+          .eq('status', 'packaged')
+          .order('created_at', { ascending: true })
+          .limit(2);
+        if (historyError) throw historyError;
+        // If there are 2 or more packaged rows, this is not the first one — skip notification.
+        if (previousPackaged && previousPackaged.length >= 2) {
+          console.log('Skipping packaged notification: order already has earlier packaged status');
+        } else {
+          const { data: order } = await supabase.from('orders').select('id, order_number, customer_name, customer_email, customer_phone, total, delivery_region, delivery_city, delivery_area').eq('id', orderId).single();
+          if (order) {
+            const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/order-status-notifications`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,
+              },
+              body: JSON.stringify({ orderId: order.id, status }),
+            });
+            if (!res.ok) console.warn('Status notification failed:', await res.text());
+          }
+        }
+      } else {
         const { data: order } = await supabase.from('orders').select('id, order_number, customer_name, customer_email, customer_phone, total, delivery_region, delivery_city, delivery_area').eq('id', orderId).single();
         if (order) {
           const res = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/order-status-notifications`, {
@@ -300,11 +330,12 @@ export async function updateOrderStatus(orderId, status, note) {
           });
           if (!res.ok) console.warn('Status notification failed:', await res.text());
         }
-      } catch (err) {
-        console.warn('Could not send status notification:', err);
       }
+    } catch (err) {
+      console.warn('Could not send status notification:', err);
     }
- }
+  }
+}
 
 export async function updateOrderShipping(orderId, fields) {
   // The tracking link is shown to customers as a clickable link, so a value that

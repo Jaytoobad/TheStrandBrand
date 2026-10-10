@@ -1,13 +1,23 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 
 vi.mock('../lib/supabaseClient', () => ({
   supabase: {
     from: vi.fn(),
+    auth: {
+      getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'admin-user-id' } }, error: null }),
+      getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: 'mock-token' } }, error: null }),
+    },
   },
 }));
 
-import { fetchAllCustomers } from './admin.js';
+vi.mock('../lib/safeUrl', () => ({
+  safeExternalUrl: vi.fn(() => true),
+}));
+
+import { fetchAllCustomers, updateOrderStatus } from './admin.js';
 import { supabase } from '../lib/supabaseClient.js';
+
+const originalFetch = global.fetch;
 
 const createMockQuery = (result) => {
   const promise = Promise.resolve(result);
@@ -17,21 +27,20 @@ const createMockQuery = (result) => {
     not: vi.fn().mockReturnThis(),
     is: vi.fn().mockReturnThis(),
     in: vi.fn().mockReturnThis(),
-    order: vi.fn().mockReturnValue(promise),
+    order: vi.fn().mockReturnThis(),
+    lte: vi.fn().mockReturnThis(),
+    neq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockReturnValue(promise),
+    single: vi.fn().mockReturnValue(promise),
+    limit: vi.fn().mockReturnValue(promise),
+    update: vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue(promise),
+    }),
+    insert: vi.fn().mockReturnValue(promise),
   };
-  // Only terminal methods resolve - but we don't know which is terminal
-  // So make all chainable methods return chain, and use a proxy to detect final call
-  // Simpler: make all methods return chain, and the last one called returns promise
-  // But we can't know which is last. Instead, make each method return a new chain that resolves on next terminal call
-  
-  // Actually, the real supabase client returns the same chain object, and only the final await triggers execution
-  // So we need: chain.method().method().method() all return chain, but chain.then() or await chain triggers promise
-  
-  // Simplest fix: make the chain thenable
   chain.then = vi.fn().mockImplementation((onFulfilled) => promise.then(onFulfilled));
   chain.catch = vi.fn().mockImplementation((onRejected) => promise.catch(onRejected));
   chain.finally = vi.fn().mockImplementation((onFinally) => promise.finally(onFinally));
-  
   return chain;
 };
 
@@ -129,5 +138,136 @@ describe('fetchAllCustomers', () => {
     const customers = await fetchAllCustomers();
     expect(customers.length).toBe(1);
     expect(customers[0].isGuest).toBe(false);
+  });
+});
+
+describe('updateOrderStatus', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve({ ok: true }) });
+  });
+
+  afterAll(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('calls order-status-notifications when status is "packaged"', async () => {
+    const orderId = 'order-123';
+    const mockOrder = {
+      id: orderId,
+      order_number: 'TSB-001',
+      customer_name: 'Test User',
+      customer_email: 'test@example.com',
+      customer_phone: '0241234567',
+      total: 100,
+      delivery_region: 'Greater Accra',
+      delivery_city: 'Accra',
+      delivery_area: 'East Legon',
+      delivery_digital_address: 'GA-123-4567',
+    };
+
+    const updateChain = createMockQuery({ error: null });
+    const historyChain = createMockQuery({ error: null });
+    const activityChain = createMockQuery({ error: null });
+    const historyCheckChain = createMockQuery({ data: [], error: null });
+    const orderFetchChain = createMockQuery({ data: mockOrder, error: null });
+
+    supabase.from
+      .mockReturnValueOnce(updateChain)
+      .mockReturnValueOnce(historyChain)
+      .mockReturnValueOnce(activityChain)
+      .mockReturnValueOnce(historyCheckChain)
+      .mockReturnValueOnce(orderFetchChain);
+
+    await updateOrderStatus(orderId, 'packaged', 'Ready for delivery');
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    const fetchCall = global.fetch.mock.calls[0];
+    expect(fetchCall[0]).toContain('/functions/v1/order-status-notifications');
+    expect(JSON.parse(fetchCall[1].body)).toEqual({ orderId, status: 'packaged' });
+  });
+
+  it('does not call order-status-notifications when status is "processing"', async () => {
+    const orderId = 'order-123';
+
+    const updateChain = createMockQuery({ error: null });
+    const historyChain = createMockQuery({ error: null });
+    const activityChain = createMockQuery({ error: null });
+
+    supabase.from
+      .mockReturnValueOnce(updateChain)
+      .mockReturnValueOnce(historyChain)
+      .mockReturnValueOnce(activityChain);
+
+    await updateOrderStatus(orderId, 'processing', 'Being prepared');
+
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('does not send packaged SMS if order already has earlier packaged status in history', async () => {
+    const orderId = 'order-123';
+    const mockOrder = {
+      id: orderId,
+      order_number: 'TSB-001',
+      customer_name: 'Test User',
+      customer_email: 'test@example.com',
+      customer_phone: '0241234567',
+      total: 100,
+      delivery_region: 'Greater Accra',
+      delivery_city: 'Accra',
+      delivery_area: 'East Legon',
+      delivery_digital_address: 'GA-123-4567',
+    };
+
+    const updateChain = createMockQuery({ error: null });
+    const historyChain = createMockQuery({ error: null });
+    const activityChain = createMockQuery({ error: null });
+    // Mock 2 packaged rows (1 previous + 1 new from this update) to trigger skip
+    const historyCheckChain = createMockQuery({ data: [{ status: 'packaged', created_at: '2024-01-01T00:00:00Z' }, { status: 'packaged', created_at: '2024-01-02T00:00:00Z' }], error: null });
+    const orderFetchChain = createMockQuery({ data: mockOrder, error: null });
+
+    supabase.from
+      .mockReturnValueOnce(updateChain)
+      .mockReturnValueOnce(historyChain)
+      .mockReturnValueOnce(activityChain)
+      .mockReturnValueOnce(historyCheckChain)
+      .mockReturnValueOnce(orderFetchChain);
+
+    await updateOrderStatus(orderId, 'packaged', 'Repackaged');
+
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('sends packaged SMS on first packaged status even if history check runs', async () => {
+    const orderId = 'order-123';
+    const mockOrder = {
+      id: orderId,
+      order_number: 'TSB-001',
+      customer_name: 'Test User',
+      customer_email: 'test@example.com',
+      customer_phone: '0241234567',
+      total: 100,
+      delivery_region: 'Greater Accra',
+      delivery_city: 'Accra',
+      delivery_area: 'East Legon',
+      delivery_digital_address: 'GA-123-4567',
+    };
+
+    const updateChain = createMockQuery({ error: null });
+    const historyChain = createMockQuery({ error: null });
+    const activityChain = createMockQuery({ error: null });
+    const historyCheckChain = createMockQuery({ data: [], error: null });
+    const orderFetchChain = createMockQuery({ data: mockOrder, error: null });
+
+    supabase.from
+      .mockReturnValueOnce(updateChain)
+      .mockReturnValueOnce(historyChain)
+      .mockReturnValueOnce(activityChain)
+      .mockReturnValueOnce(historyCheckChain)
+      .mockReturnValueOnce(orderFetchChain);
+
+    await updateOrderStatus(orderId, 'packaged', 'First time packaged');
+
+    expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 });
