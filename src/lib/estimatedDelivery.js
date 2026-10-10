@@ -24,8 +24,13 @@ function accraCalendarDate(date) {
 }
 
 export function addCalendarDays(baseDate, days) {
+  // UTC math only. `baseDate` is always rebuilt as midnight UTC by
+  // accraCalendarDate, so setDate/getDate (local time) and setUTCDate/getUTCDate
+  // agree on a UTC+0 machine — but on any other process timezone the local
+  // variants drift by the offset and silently add or drop a day. The result
+  // must be the same instant no matter what TZ the server runs in.
   const result = new Date(baseDate);
-  result.setDate(result.getDate() + days);
+  result.setUTCDate(result.getUTCDate() + days);
   return result;
 }
 
