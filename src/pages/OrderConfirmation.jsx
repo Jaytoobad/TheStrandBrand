@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { verifyPayment } from '../services/orders';
+import { verifyPayment, fetchOrderById } from '../services/orders';
 import { useAuth } from '../context/AuthContext';
 import PageLoader from '../components/PageLoader';
 import DeliveryEstimate from '../components/DeliveryEstimate';
@@ -50,6 +50,7 @@ export default function OrderConfirmation() {
   const { user, loading: authLoading } = useAuth();
   const [status, setStatus] = useState('verifying'); // verifying | pending | success | failed
   const [orderId, setOrderId] = useState(null);
+  const [orderCreatedAt, setOrderCreatedAt] = useState(null);
   const [error, setError] = useState('');
   const [timedOut, setTimedOut] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(REDIRECT_SECONDS);
@@ -81,28 +82,33 @@ export default function OrderConfirmation() {
           }
           setOrderId(result.orderId ?? null);
           setStatus('success');
-        })
-.catch((err) => {
-        if (!active) return;
-        // Polling multiplies verification calls per Mobile Money confirmation,
-        // so a shared CGNAT address can now hit the 60/hour per-IP ceiling. A
-        // 429 is our own throttle, not a declined payment — reporting it as
-        // "We couldn't confirm this payment" would tell a customer whose money
-        // did arrive that it had not. Pause and try again instead.
-        if (err?.code === 'rate_limited') {
-          attempts += 1;
-          if (attempts < MAX_PENDING_POLLS) {
-            setStatus('pending');
-            timer = window.setTimeout(check, PENDING_POLL_MS * 2);
-          } else {
-            setTimedOut(true);
-            setStatus('pending');
+          if (result.orderId) {
+            fetchOrderById(result.orderId).then((order) => {
+              if (order?.created_at) setOrderCreatedAt(order.created_at);
+            }).catch(() => {});
           }
-          return;
-        }
-        setStatus('failed');
-        setError(err.message);
-      });
+        })
+        .catch((err) => {
+          if (!active) return;
+          // Polling multiplies verification calls per Mobile Money confirmation,
+          // so a shared CGNAT address can now hit the 60/hour per-IP ceiling. A
+          // 429 is our own throttle, not a declined payment — reporting it as
+          // "We couldn't confirm this payment" would tell a customer whose money
+          // did arrive that it had not. Pause and try again instead.
+          if (err?.code === 'rate_limited') {
+            attempts += 1;
+            if (attempts < MAX_PENDING_POLLS) {
+              setStatus('pending');
+              timer = window.setTimeout(check, PENDING_POLL_MS * 2);
+            } else {
+              setTimedOut(true);
+              setStatus('pending');
+            }
+            return;
+          }
+          setStatus('failed');
+          setError(err.message);
+        });
     };
 
     check();
@@ -165,8 +171,8 @@ export default function OrderConfirmation() {
       <h1>Order Confirmed</h1>
       <p className="order-number">Order Number: <strong>{orderNumber}</strong></p>
       <p>Thank you for your order. Your payment is confirmed, and we are preparing your custom wig.</p>
-      <DeliveryEstimate compact />
-      <p>You confirmed the Refund &amp; Return Policy at checkout.</p>
+      <DeliveryEstimate compact orderDate={orderCreatedAt} />
+      <p>You confirmed the Refund & Return Policy at checkout.</p>
       <p className="confirmation-redirect" role="status" aria-live="polite">
         Taking you to {destination.label} in {Math.max(secondsLeft, 0)}s…
       </p>

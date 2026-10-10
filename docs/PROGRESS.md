@@ -29,7 +29,13 @@
 - Smoke-tested with OPTIONS (allowed + disallowed Origin); no SMS sent.
 - Merged to main, pushed. Vercel auto-deploys.
 
-## Phase 3: Estimated delivery on the website — NOT STARTED
+## Phase 3: Estimated delivery on the website — DONE (this chat)
+- Created `src/lib/estimatedDelivery.js` with config `START_DAYS: 9`, `END_DAYS: 13` and helpers for Africa/Accra (UTC) date arithmetic.
+- Updated `src/components/DeliveryEstimate.jsx` to accept optional `orderDate` prop and display "Estimated Delivery: [Start Date] – [End Date]" underneath the original message (bold label).
+- `OrderConfirmation` and `TrackOrder` pass the order's `created_at`; Cart, Checkout, ProductDetails use today (no prop → no estimate shown).
+- Invalid/missing date shows only the original message. TrackOrder's admin-set "Current delivery estimate" line unchanged.
+- Tests: today=2026-10-09 gives 18 Oct 2026 – 22 Oct 2026; month rollover; year rollover; invalid date (15 tests).
+- `npm run build` passes. `npx vitest run` passes (240 tests).
 ## Phase 4: Bug sweep — NOT STARTED
 ## Phase 5: Site reliability agent (stays OFF) — NOT STARTED
 ## Phase 6: Final verification and report — NOT STARTED

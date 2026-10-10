@@ -71,7 +71,7 @@ export default function TrackOrder() {
     <div className="container section track-order">
       <h1>Track Your Order</h1>
       <p className="track-intro">Enter your order number along with the email or phone number used at checkout.</p>
-      <DeliveryEstimate compact />
+      <DeliveryEstimate compact orderDate={order?.created_at || null} />
 
       <form className="track-form" onSubmit={handleSearch}>
         {/* htmlFor/id, because a bare <label> beside an <input> associates with
