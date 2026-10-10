@@ -1,26 +1,38 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { IncidentDetector } from '../lib/incident-detector.js';
 import { StateManager } from '../lib/state.js';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 
 describe('IncidentDetector', () => {
   let detector;
   let stateManager;
+  let stateFile;
   const config = {
     incident: {
       confirmationThreshold: 3,
       maxFixAttempts: 3,
     },
     paths: {
-      stateFile: './site-agent/test-state.json',
+      stateFile,
     },
   };
 
   beforeEach(() => {
+    stateFile = path.join(os.tmpdir(), `test-state-detector-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    config.paths.stateFile = stateFile;
     stateManager = new StateManager({ stateFile: config.paths.stateFile });
     stateManager.state.incidents = {};
     stateManager.state.failureCounts = {};
     stateManager.save();
     detector = new IncidentDetector({ config, stateManager });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    if (fs.existsSync(stateFile)) fs.unlinkSync(stateFile);
   });
 
   it('does not create incident on first failure', async () => {
