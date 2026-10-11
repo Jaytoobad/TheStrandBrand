@@ -41,6 +41,7 @@ owner turns it on. Merging any of it to `main` starts nothing.
 | `SMS_PROVIDER` | `sasusync` or `dry-run` | `dry-run` |
 | `SASUSYNC_SENDER_ID` | Approved sender ID (alphanumeric, ≤11 chars) | `StrandBrand` |
 | `CUSTOMER_SMS_DELAY_MINUTES` | Wait before customer "down" SMS | `5` |
+| `CUSTOMER_SMS_ENABLED` | Send outage SMS to customers (`false` until privacy policy covers it) | `false` |
 | `MAX_SMS_RECIPIENTS_PER_INCIDENT` | Cap per incident | `100` |
 | `DAILY_SMS_CAP` | Cap per day (admin + customer) | `500` |
 | `CUSTOMER_ORDER_WINDOW_DAYS` | Orders window for customer SMS | `30` |
@@ -106,6 +107,11 @@ and `0XXXXXXXXX` automatically and rejects anything else.
   action: a minimal read of de-duplicated phone numbers from
   paid orders in the configured window. No names, emails,
   or order data leave the function.
+- **Customer SMS kill switch** (`CUSTOMER_SMS_ENABLED`): defaults to
+  false. When false, the agent never fetches customer phone numbers and
+  never sends customer SMS. The gate opens only once the privacy policy
+  covers outage SMS; admin SMS and email alerts are unaffected.
+  Leave unset/false until then.
 - Redaction: names, emails, phones and API keys are
   redacted before anything is sent to Gemini. Tests prove
   the request body never contains raw PII.

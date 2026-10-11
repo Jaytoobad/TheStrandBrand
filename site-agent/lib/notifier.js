@@ -67,6 +67,11 @@ export class Notifier {
   }
 
   async sendCustomerAlerts(incident, customers, type) {
+    // Kill switch: never send customer SMS unless explicitly enabled.
+    if (!this.config.sms?.customerSmsEnabled) {
+      console.log('customer SMS disabled');
+      return [];
+    }
     if (customers.length === 0) return [];
 
     if (type === 'down') {
@@ -174,6 +179,11 @@ export class Notifier {
   }
 
   async getAffectedCustomers(incident) {
+    // Kill switch: never fetch customer phones unless explicitly enabled.
+    if (!this.config.sms?.customerSmsEnabled) {
+      console.log('customer SMS disabled');
+      return [];
+    }
     // Prefer the gateway client (narrow token, no service-role key in CI).
     // Fall back to legacy direct Supabase client for backward compatibility.
     // If neither is configured, return empty (dry-run / tests).

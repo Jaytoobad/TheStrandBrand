@@ -13,12 +13,14 @@ describe('Notifier', () => {
   let stateFile;
   const config = {
     sms: {
+      provider: 'dry-run',
       adminPhone: '+233541988028',
       alternateAdminPhone: '+233541988029',
       dailySmsCap: 100,
       maxRecipientsPerIncident: 50,
       customerSmsDelayMinutes: 5,
       customerOrderWindowDays: 30,
+      customerSmsEnabled: true,
     },
     supabase: {
       url: '',

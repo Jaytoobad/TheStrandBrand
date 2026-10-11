@@ -51,6 +51,7 @@ describe('Notifier.getAffectedCustomers', () => {
       customerSmsDelayMinutes: 5,
       customerOrderWindowDays: 30,
       optOutPhones: [],
+      customerSmsEnabled: true,
     },
     supabase: { url: 'https://db.supabase.co', serviceRoleKey: 'service-key' },
     paths: { stateFile: null },
@@ -185,5 +186,91 @@ describe('Notifier.getAffectedCustomers', () => {
     );
     expect(results).toEqual([]);
     expect(smsAdapter.getSentMessages().length).toBe(0);
+  });
+});
+
+describe('Notifier customer SMS kill switch', () => {
+  let notifier;
+  let stateManager;
+  let stateFile;
+
+  const baseConfig = {
+    sms: {
+      adminPhone: '+233541988028',
+      alternateAdminPhone: '+233541988029',
+      dailySmsCap: 100,
+      maxRecipientsPerIncident: 5,
+      customerSmsDelayMinutes: 5,
+      customerOrderWindowDays: 30,
+      optOutPhones: [],
+      customerSmsEnabled: false,
+    },
+    supabase: { url: 'https://db.supabase.co', serviceRoleKey: 'service-key' },
+    paths: { stateFile: null },
+  };
+
+  function createFakeGateway(phones = []) {
+    return {
+      enabled: true,
+      recentCustomerPhones: vi.fn().mockResolvedValue({ phones }),
+    };
+  }
+
+  beforeEach(() => {
+    stateFile = path.join(os.tmpdir(), `test-state-killswitch-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    baseConfig.paths.stateFile = stateFile;
+    stateManager = new StateManager({ stateFile });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    if (fs.existsSync(stateFile)) fs.unlinkSync(stateFile);
+  });
+
+  it('disabled: does not fetch customer phones via gateway', async () => {
+    const gateway = createFakeGateway(['233541234567']);
+    notifier = new Notifier({
+      config: baseConfig,
+      smsAdapter: new DryRunSmsAdapter(),
+      stateManager,
+      gatewayClient: gateway,
+    });
+    const customers = await notifier.getAffectedCustomers({ id: 'inc-1' });
+    expect(customers).toEqual([]);
+    expect(gateway.recentCustomerPhones).not.toHaveBeenCalled();
+  });
+
+  it('disabled: does not query Supabase for customer phones', async () => {
+    const fromSpy = vi.fn();
+    const supabaseClient = { from: fromSpy };
+    notifier = new Notifier({
+      config: baseConfig,
+      smsAdapter: new DryRunSmsAdapter(),
+      stateManager,
+      supabaseClient,
+    });
+    const customers = await notifier.getAffectedCustomers({ id: 'inc-1' });
+    expect(customers).toEqual([]);
+    expect(fromSpy).not.toHaveBeenCalled();
+  });
+
+  it('disabled: does not send customer SMS', async () => {
+    const smsAdapter = new DryRunSmsAdapter();
+    notifier = new Notifier({ config: baseConfig, smsAdapter, stateManager });
+    const incident = stateManager.createIncident({ id: 'inc-disabled', trigger: 'home' });
+    const customers = [{ phone: '233541234567', hash: 'hash-1' }];
+    const results = await notifier.sendCustomerAlerts(incident, customers, 'down');
+    expect(results).toEqual([]);
+    expect(smsAdapter.getSentMessages().length).toBe(0);
+  });
+
+  it('disabled: admin SMS is unaffected', async () => {
+    const smsAdapter = new DryRunSmsAdapter();
+    notifier = new Notifier({ config: baseConfig, smsAdapter, stateManager });
+    const incident = stateManager.createIncident({ id: 'inc-admin', trigger: 'home' });
+    const results = await notifier.sendAdminAlert(incident, 'detected');
+    expect(results.length).toBe(2);
+    expect(results.every(r => r.success)).toBe(true);
   });
 });

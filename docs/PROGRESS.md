@@ -201,4 +201,25 @@
 - `git status --short` shows only expected modified/new files; no stray files.
 - Agent stays OFF (`SITE_AGENT_ENABLED=false`); no deploy, no real SMS/email/payment calls.
 
+## Phase 5h: Customer SMS kill switch — DONE (branch fix/customer-sms-switch)
+- Customer outage SMS now has an explicit on/off switch `CUSTOMER_SMS_ENABLED`
+  (default false). Added `sms.customerSmsEnabled` to `site-agent/config.js`.
+- `site-agent/lib/notifier.js`: when false, `getAffectedCustomers` never fetches
+  customer phones (gateway or direct Supabase) and `sendCustomerAlerts` never
+  sends customer SMS — both log "customer SMS disabled" only. Admin SMS
+  (`sendAdminAlert`) and email alerts are untouched.
+- `.github/workflows/site-agent.yml`: added
+  `CUSTOMER_SMS_ENABLED: ${{ vars.CUSTOMER_SMS_ENABLED }}` (repo variable, not
+  secret) alongside the other SMS vars.
+- Docs: `.env.example` (`CUSTOMER_SMS_ENABLED=false`) and `site-agent/SETUP.md`
+  (table row + kill-switch note): leave unset/false until the privacy policy
+  mentions outage SMS.
+- Tests (fakes + unique temp files only): 4 new cases in
+  `notifier-customers.test.js` — disabled => no gateway phone call, no Supabase
+  query, no customer SMS; plus admin SMS unaffected. Existing customer-SMS
+  tests set `customerSmsEnabled: true` (enabled => behaviour unchanged).
+- `npx vitest run` 3×: 20 test files, 329 passed each run (325 + 4 new).
+- `npm run build` passes (✓ built in 7.32s). No production or Edge Function
+  code changed (no deploy needed; agent stays OFF).
+
 ## Phase 6: Final verification and report — NOT STARTED

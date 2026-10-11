@@ -40,6 +40,10 @@ export const CONFIG = {
     baseUrl: 'https://sms.sasusync.com/api/v1',
     adminPhone: process.env.ADMIN_PHONE || '',
     alternateAdminPhone: process.env.ALTERNATE_ADMIN_PHONE || '',
+    // Kill switch for customer outage SMS. When false (default), the agent
+    // never fetches customer phone numbers and never sends customer SMS.
+    // Leave unset/false until the privacy policy covers outage SMS.
+    customerSmsEnabled: process.env.CUSTOMER_SMS_ENABLED === 'true',
     customerSmsDelayMinutes: parseInt(process.env.CUSTOMER_SMS_DELAY_MINUTES || '5', 10),
     maxRecipientsPerIncident: parseInt(process.env.MAX_SMS_RECIPIENTS_PER_INCIDENT || '100', 10),
     dailySmsCap: parseInt(process.env.DAILY_SMS_CAP || '500', 10),
