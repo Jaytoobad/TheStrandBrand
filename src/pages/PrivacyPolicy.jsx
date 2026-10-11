@@ -7,22 +7,77 @@ export default function PrivacyPolicy() {
   return (
     <div className="container section content-page">
       <h1>Privacy Policy</h1>
-      <p>Last updated 28 September 2026.</p>
+      <p>Last updated 11 October 2026.</p>
 
-      <h2>Information we use</h2>
-      <p>When you create an account or place an order, we use the details you provide, including your name, email address, phone number, delivery address, order items, and payment status. We use this information to manage your account, prepare and deliver orders, provide support, and maintain required business records.</p>
+      <h2>Who we are</h2>
+      <p>TheStrandBrand is operated by [BUSINESS LEGAL NAME], [BUSINESS ADDRESS], Ghana ("we", "us"). We are the data controller for the personal information described here. Contact: [CONTACT EMAIL] or the <Link to="/contact">Contact page</Link>. We follow the Ghana Data Protection Act, 2012 (Act 843).</p>
 
-      <h2>Service providers</h2>
-      <p>Supabase provides account, database, and file storage services. Paystack processes payments. PostHog analytics is off unless you accept optional analytics in the cookie banner. If enabled, it receives page views and explicit store events, which may include pseudonymous account or order identifiers. We do not send your name, email address, or phone number to PostHog.</p>
-      <p>Payment card details are entered with Paystack. TheStrandBrand does not store full card numbers or security codes.</p>
+      <h2>Information we collect</h2>
+      <ul>
+        <li>Account details (name, email, password, handled by Supabase Auth, we never see your password in readable form)</li>
+        <li>Delivery details (name, phone number, address, city/region)</li>
+        <li>Order details (items, amounts, status, delivery estimate)</li>
+        <li>Payment status and reference (card or mobile money details are entered with Paystack and never stored by us)</li>
+        <li>Messages you send us</li>
+        <li>Technical and error information (page, browser type, error messages) to keep the site working</li>
+        <li>Optional analytics (only if you accept)</li>
+      </ul>
+      <p>You can order as a guest; we still keep the order details above.</p>
 
-      <h2>Storage and retention</h2>
-      <p>Your cart, sign-in session, and cookie choice may be stored in your browser. Order and account records are kept for as long as needed to provide the service, meet applicable record-keeping requirements, and resolve disputes.</p>
+      <h2>Why we use it and our lawful basis</h2>
+      <ul>
+        <li>To take, pay for, prepare and deliver orders (contract)</li>
+        <li>To send order messages by SMS and email such as confirmation, packaged, out for delivery, delivered (contract)</li>
+        <li>To tell you if a site problem affects your order (our legitimate interest in serving you)</li>
+        <li>To keep accounts secure, prevent fraud and fix errors (legitimate interest)</li>
+        <li>To keep business, tax and accounting records (legal obligation)</li>
+        <li>Optional analytics (your consent)</li>
+      </ul>
+      <p>We do not sell your personal information. We do not use it for advertising profiles. We only send marketing messages if you ask for them, and you can stop at any time.</p>
 
-      <h2>Your choices and requests</h2>
-      <p>You can reject or withdraw optional analytics at any time through <Link to="/cookie-policy">Cookie Settings</Link>. To ask about, correct, or request deletion of personal information, contact us through the <Link to="/contact">Contact page</Link>. Some order records may need to be retained where required for business or legal purposes.</p>
+      <h2>Who we share it with</h2>
+      <p>Only service providers that help us run the store, under their own privacy terms:</p>
+      <ul>
+        <li>Supabase (database, accounts, files; EU region, Stockholm)</li>
+        <li>Vercel (website hosting)</li>
+        <li>Paystack (payments)</li>
+        <li>SasuSync (SMS delivery; receives your phone number and message text)</li>
+        <li>Brevo (email delivery; receives your email address and message)</li>
+        <li>PostHog (optional analytics, only after consent; no name, email or phone)</li>
+        <li>GitHub (runs our automated site-health checks; no customer details are stored there)</li>
+        <li>Delivery riders or couriers (name, phone, address, only to deliver your order)</li>
+      </ul>
+      <p>We may disclose information where the law requires it or to protect our rights.</p>
 
-      <p>For information about Ghana's data protection regulator, visit the <a href="https://dataprotection.org.gh/" target="_blank" rel="noreferrer">Data Protection Commission</a>.</p>
+      <h2>Transfers outside Ghana</h2>
+      <p>Some providers store or process data outside Ghana, including in the European Union and elsewhere. We choose providers with security safeguards and only share what is needed for the service.</p>
+
+      <h2>How long we keep it</h2>
+      <p>Order, payment and delivery records: 6 years, for accounting and disputes. Account details: until you ask us to delete your account. Error logs: up to 12 months. Analytics: only while you consent. After that we delete or anonymise it.</p>
+
+      <h2>Security</h2>
+      <p>We use encrypted connections (HTTPS), access controls and row-level security on our database. Only authorised people can view order data. No system is 100% secure. If a breach affects your personal information we will notify you and the Data Protection Commission as the law requires.</p>
+
+      <h2>Your rights</h2>
+      <ul>
+        <li>Be told what we hold about you and get a copy</li>
+        <li>Correct it</li>
+        <li>Ask us to delete it (except records we must keep by law)</li>
+        <li>Object to or restrict some uses</li>
+        <li>Withdraw consent any time (<Link to="/cookie-policy">Cookie Settings</Link>)</li>
+        <li>Stop marketing messages (reply STOP or contact us)</li>
+        <li>Complain to the Data Protection Commission (<a href="https://dpc.gov.gh/" target="_blank" rel="noreferrer">https://dpc.gov.gh/</a>)</li>
+      </ul>
+      <p>We reply within 30 days.</p>
+
+      <h2>Cookies and local storage</h2>
+      <p>We use browser storage for your cart, sign-in and cookie choice. Optional analytics runs only if you accept. Manage this in <Link to="/cookie-policy">Cookie Settings</Link>.</p>
+
+      <h2>Children</h2>
+      <p>Our store is for adults aged 18 and over. We do not knowingly collect information from children.</p>
+
+      <h2>Changes</h2>
+      <p>We will update this page and the date above when this policy changes.</p>
     </div>
   );
 }
