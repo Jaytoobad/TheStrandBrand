@@ -10,7 +10,7 @@ export default function PrivacyPolicy() {
       <p>Last updated 11 October 2026.</p>
 
       <h2>Who we are</h2>
-      <p>TheStrandBrand is operated by [BUSINESS LEGAL NAME], [BUSINESS ADDRESS], Ghana ("we", "us"). We are the data controller for the personal information described here. Contact: [CONTACT EMAIL] or the <Link to="/contact">Contact page</Link>. We follow the Ghana Data Protection Act, 2012 (Act 843).</p>
+      <p>TheStrandBrand, 2nd Circular Road, Cantonments, Accra, Ghana ("we", "us"), operates this store. We are the data controller for the personal information described here. Contact: <a href="mailto:thestrandbrand26@gmail.com">thestrandbrand26@gmail.com</a> or the <Link to="/contact">Contact page</Link>. We follow the Ghana Data Protection Act, 2012 (Act 843).</p>
 
       <h2>Information we collect</h2>
       <ul>
