@@ -230,4 +230,40 @@ describe('SiteReliabilityAgent - Integration', () => {
       expect(incident.analysis?.method).toBe('rule-based');
     }
   });
+
+  it('marks incident needs-approval for PR-only fixes without verifying', async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+
+    for (let i = 0; i < 3; i++) {
+      await agent.runOnce();
+    }
+
+    let freshStateManager = new StateManager({ stateFile: config.paths.stateFile });
+    const incident = freshStateManager.getRecentIncidents(10)[0];
+
+    const stubFixEngine = {
+      executeFix: vi.fn().mockResolvedValue({
+        success: true,
+        action: 'pr-created',
+        branch: 'fix/incident-stub',
+        prUrl: 'https://github.com/test/repo/pull/1',
+      }),
+      verifyFix: vi.fn(),
+    };
+    agent.fixEngine = stubFixEngine;
+
+    const result = await agent.executeFixWithRetry(incident, {
+      selected: { cause: 'Code bug', solution: { action: 'patch' } },
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.fixResult.action).toBe('pr-created');
+    // Nothing was deployed, so there is nothing to verify.
+    expect(stubFixEngine.verifyFix).not.toHaveBeenCalled();
+
+    freshStateManager = new StateManager({ stateFile: config.paths.stateFile });
+    const updated = freshStateManager.getIncident(incident.id);
+    expect(updated.status).toBe('needs-approval');
+    expect(updated.fixResult.branch).toBe('fix/incident-stub');
+  });
 });

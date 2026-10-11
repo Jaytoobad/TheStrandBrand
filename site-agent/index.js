@@ -117,6 +117,20 @@ export class SiteReliabilityAgent {
       try {
         const fixResult = await this.fixEngine.executeFix(incident, analysis);
 
+        // AI code fixes are PR-only: nothing was deployed, so
+        // there is nothing to verify and nothing to roll back.
+        // A human reviews and merges the fix/incident-<id> PR.
+        if (fixResult.action === 'pr-created') {
+          this.state.updateIncident(incident.id, { status: 'needs-approval', fixResult });
+          await this.notifier.sendAdminAlert(incident, 'needs_approval', {
+            area: 'ai-pr-created',
+            branch: fixResult.branch,
+            prUrl: fixResult.prUrl,
+          });
+          await this.writeIncidentReport(incident, analysis, fixResult, { healthy: null, note: 'PR-only fix, not deployed' });
+          return { success: true, fixResult };
+        }
+
         // Verify fix
         const verification = await this.fixEngine.verifyFix(incident);
 
