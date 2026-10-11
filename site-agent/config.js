@@ -3,8 +3,10 @@
 // All secrets come from environment variables; this file only defines defaults and structure.
 
 export const CONFIG = {
-  // Kill switch - if false, agent does nothing (default: false for safety)
-  enabled: process.env.SITE_AGENT_ENABLED === 'true',
+  // Kill switch - if false, agent does nothing (default: false for safety).
+  // Trimmed + lowercased so hidden whitespace from the repo variable UI
+  // (e.g. ' true\n') still counts; anything else stays off.
+  enabled: String(process.env.SITE_AGENT_ENABLED).trim().toLowerCase() === 'true',
 
   // If false, agent only diagnoses and alerts (never auto-fixes) (default: false)
   autoFixEnabled: process.env.AUTO_FIX_ENABLED === 'true',

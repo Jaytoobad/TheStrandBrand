@@ -222,4 +222,32 @@
 - `npm run build` passes (✓ built in 7.32s). No production or Edge Function
   code changed (no deploy needed; agent stays OFF).
 
+## Hotfix: site-agent workflow guard whitespace tolerance (branch fix/workflow-guard)
+- Problem: owner set repo variable `SITE_AGENT_ENABLED=true` but the
+  scheduled job was still skipped — the guard used `== 'true'`, which
+  fails on hidden leading/trailing whitespace (e.g. ` true\n`).
+- `.github/workflows/site-agent.yml`: job `if:` now treats only the
+  word `true` (case-insensitive, leading/trailing whitespace
+  ignored) as ON, anything else as OFF. GitHub expressions have no
+  `trim()` and `fromJSON()` throws on invalid JSON (unset/empty
+  vars would fail the job instead of skipping it), so the guard
+  anchors the word: the value must contain `true`, start with
+  `true` or whitespace, and end with `true` or whitespace. Real
+  whitespace chars (`\n`, `\t`, `\r`) come from `fromJSON` on JSON
+  string literals — always valid JSON, never throws.
+- `site-agent/config.js`: `enabled` (SITE_AGENT_ENABLED only) now
+  parses with `String(value).trim().toLowerCase() === 'true'`.
+  `AUTO_FIX_ENABLED`, `AUTO_FIX_PROTECTED_AREAS`,
+  `CUSTOMER_SMS_ENABLED` and `AI_ENABLED` stay exactly as strict
+  as before.
+- Tests (fakes): new `site-agent/tests/config.test.js` —
+  ` true\n`, `TRUE`, `true` => enabled; ``, `false`, `yes`,
+  undefined => disabled; plus a case proving the other four kill
+  switches stay strict.
+- `npx vitest run` 3×: 21 test files, 337 tests passed each run
+  (incl. 8 new config tests). `npm run build` passes (✓ 8.31s).
+- No Edge Function code or shared imports changed (no function
+  deploy needed). Agent still OFF by default; no real SMS/email/
+  payment calls.
+
 ## Phase 6: Final verification and report — NOT STARTED

@@ -2,8 +2,9 @@
 # detection, alerts and (when separately enabled) fixes.
 #
 # THIS WORKFLOW IS INERT BY DEFAULT. The job runs ONLY when the
-# repository variable SITE_AGENT_ENABLED is exactly the string
-# 'true'. Until the owner sets that variable, every run (cron and
+# repository variable SITE_AGENT_ENABLED is the word 'true'
+# (case-insensitive, leading/trailing whitespace ignored).
+# Until the owner sets that variable, every run (cron and
 # manual) is skipped. The agent itself has a second kill switch:
 # it does nothing unless the SITE_AGENT_ENABLED env var is 'true'.
 #
@@ -21,8 +22,17 @@ on:
 
 jobs:
   agent:
-    # The guard: runs ONLY if the repo variable is exactly 'true'.
-    if: ${{ vars.SITE_AGENT_ENABLED == 'true' }}
+    # The guard: runs ONLY if the repo variable is the word
+    # 'true' (case-insensitive, leading/trailing whitespace
+    # ignored). GitHub expressions have no trim(), and
+    # fromJSON() throws on invalid JSON (empty/unset vars),
+    # so we never call it on the variable itself. Instead we
+    # anchor the word: the value must contain 'true', start
+    # with 'true' or whitespace, and end with 'true' or
+    # whitespace. fromJSON('"..."') is a valid JSON string
+    # literal, so it safely yields real whitespace chars.
+    if: >-
+      ${{ contains(vars.SITE_AGENT_ENABLED, 'true') && (startsWith(vars.SITE_AGENT_ENABLED, 'true') || startsWith(vars.SITE_AGENT_ENABLED, fromJSON('" "')) || startsWith(vars.SITE_AGENT_ENABLED, fromJSON('"\n"')) || startsWith(vars.SITE_AGENT_ENABLED, fromJSON('"\t"')) || startsWith(vars.SITE_AGENT_ENABLED, fromJSON('"\r"'))) && (endsWith(vars.SITE_AGENT_ENABLED, 'true') || endsWith(vars.SITE_AGENT_ENABLED, fromJSON('" "')) || endsWith(vars.SITE_AGENT_ENABLED, fromJSON('"\n"')) || endsWith(vars.SITE_AGENT_ENABLED, fromJSON('"\t"')) || endsWith(vars.SITE_AGENT_ENABLED, fromJSON('"\r"'))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
