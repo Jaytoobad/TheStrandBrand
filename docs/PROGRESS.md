@@ -357,3 +357,42 @@
 - `npx vitest run` passes: 23 test files, 349 tests
   (343 + 6 new ai-error-triage auth tests).
 - Committed to main, pushed. Vercel auto-deploys.
+
+## Phase 10: tidy admin order list + sync RLS migration — DONE (this chat)
+
+### PART 1 — admin order list hides old cancelled/expired (no deletes)
+- `src/services/admin.js`: `fetchAllOrders` now selects
+  `order_status_history(*)` and applies a server-side PostgREST `or`
+  filter that hides orders whose status is `cancelled`/`expired` AND whose
+  status-change time is older than 24 hours. The timestamp is
+  `orders.updated_at` (every status-change path — admin
+  `updateOrderStatus`, the payment-fulfilment edge function, and the
+  expire-abandoned-orders job — sets it), with `order_status_history` and
+  `created_at` as client-side fallbacks. The filter runs in the query, so
+  counts and paging stay correct; nothing is deleted (6-year retention).
+- New `includeHidden` option on `fetchAllOrders` (default false).
+- New exported helpers `orderHiddenSince(order, now)` and
+  `isOrderHiddenByStatus(order, now)` (now injectable for fixed-date tests).
+- `src/admin/pages/AdminOrders.jsx`: new status filter option
+  "Cancelled / expired (older)" (`STATUS_HIDDEN`). Selecting it calls the
+  service with `includeHidden: true` and keeps only rows that are actually
+  old enough to be hidden — a plain `cancelled`/`expired` filter alone would
+  also return the last 24 hours, which the default view shows.
+- Unchanged: dashboard totals/revenue/exports (`fetchDashboardStats`,
+  `fetchRecentOrders`, `fetchSalesOverTime` untouched), customer "My
+  orders" (`fetchMyOrders` untouched), order status logic, payments, RLS.
+- Tests (`src/services/admin.test.js`, 9 new): fixed-date cutoff logic —
+  23h59m visible, 24h01m hidden, other statuses never hidden, history/
+  updated_at/created_at fallback, and the server-side `or` filter (added by
+  default, omitted when `includeHidden`, filters still applied).
+- `npm run build` passes. `npx vitest run` passes: 23 files, 358 tests
+  (349 + 9 new).
+- No Edge Function deploy needed (no function code changed).
+
+### PART 2 — save already-applied RLS migration (repo only, NOT applied)
+- New `supabase/migrations/0028_rls_initplan_rewrite.sql` with the exact
+  `alter policy ...` statements the owner's assistant applied to production
+  on 2026-10-11. Header: "Already applied to production 2026-10-11;
+  access rules identical, only performance." Re-running is a no-op
+  (idempotent ALTER POLICY). No `supabase db push` was run.
+- No RLS policy logic changed; no payments/auth/orders logic changed.

@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchAllOrders, deleteUnpaidOrders } from '../../services/admin';
+import { fetchAllOrders, deleteUnpaidOrders, isOrderHiddenByStatus } from '../../services/admin';
 import { formatMoney, formatOrderStatus } from '../../config/siteConfig'; // formatOrderStatus: filter labels
 import PageLoader from '../../components/PageLoader';
 import StatusPill from '../components/StatusPill';
 import LoadError from '../components/LoadError';
 
+// A status filter value that means "show the cancelled/expired orders the
+// default view hides" — the ones older than 24 hours. Nothing is deleted.
+const STATUS_HIDDEN = '__hidden__';
 const STATUSES = ['pending_payment', 'paid', 'processing', 'packaged', 'delivered', 'cancelled', 'expired', 'refunded'];
 
 export default function AdminOrders() {
@@ -33,8 +36,14 @@ export default function AdminOrders() {
   function load() {
     setLoading(true);
     setLoadError(false);
-    fetchAllOrders({ status: status || undefined, paymentStatus: paymentStatus || undefined, search: search || undefined })
-      .then(setOrders)
+    // The "Cancelled / expired (older)" option asks the server for the hidden
+    // rows (includeHidden) and then keeps only the ones that are actually old
+    // enough to be hidden — a status filter on 'cancelled'/'expired' alone
+    // would also return the last 24 hours, which the default view shows.
+    const includeHidden = status === STATUS_HIDDEN;
+    const statusQuery = includeHidden ? '' : status;
+    fetchAllOrders({ status: statusQuery || undefined, paymentStatus: paymentStatus || undefined, search: search || undefined, includeHidden })
+      .then((rows) => setOrders(includeHidden ? rows.filter(isOrderHiddenByStatus) : rows))
       // An empty list is what a failed request used to produce, so the owner was
       // told they had no orders rather than that the request failed.
       .catch(() => setLoadError(true))
@@ -52,6 +61,7 @@ export default function AdminOrders() {
         <input type="search" aria-label="Search orders" placeholder="Search order #, customer, email…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && load()} />
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
+          <option value={STATUS_HIDDEN}>Cancelled / expired (older)</option>
           {STATUSES.map((s) => <option key={s} value={s}>{formatOrderStatus(s)}</option>)}
         </select>
         <select value={paymentStatus} onChange={(e) => setPaymentStatus(e.target.value)}>

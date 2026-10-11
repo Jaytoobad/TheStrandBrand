@@ -260,8 +260,63 @@ export async function setCategoryActive(id, isActive) {
 }
 
 // --- Orders ---
-export async function fetchAllOrders({ status, paymentStatus, search } = {}) {
-  let query = supabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: false });
+// Orders whose status became 'cancelled' or 'expired' more than 24 hours ago
+// are hidden from the default admin list (they are never deleted — the privacy
+// policy promises 6-year retention, and accounting/reports still need them).
+// The status-change time is read from the database so counts and paging stay
+// right; the filter is applied server-side, not just in the browser.
+//
+// Which timestamp is used, in order of reliability:
+//   1. order_status_history.created_at for the row matching the current status
+//      (written by every status-change path: admin updateOrderStatus, the
+//      payment-fulfilment edge function, and the expire-abandoned-orders job).
+//   2. orders.updated_at (the same paths all set it).
+//   3. orders.created_at (fallback only — for a row that has never changed).
+//
+// The filter is expressed as a PostgREST `or` so it stays a single query:
+//   show the row when the status is not one of the two, OR when the change
+//   happened within the last 24 hours.
+const HIDDEN_STATUSES = ['cancelled', 'expired'];
+const HIDDEN_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function orderHiddenSince(order, now = Date.now()) {
+  if (!order || !HIDDEN_STATUSES.includes(order.status)) return null;
+  const candidates = [];
+  const history = order.order_status_history;
+  if (Array.isArray(history)) {
+    const matching = history.filter((h) => h && h.status === order.status);
+    if (matching.length) candidates.push(...matching.map((h) => h.created_at));
+  }
+  if (order.updated_at) candidates.push(order.updated_at);
+  if (order.created_at) candidates.push(order.created_at);
+  const ts = candidates
+    .map((c) => (c ? new Date(c).getTime() : NaN))
+    .filter((n) => Number.isFinite(n))
+    .sort((a, b) => b - a)[0];
+  return Number.isFinite(ts) ? ts : null;
+}
+
+export function isOrderHiddenByStatus(order, now = Date.now()) {
+  const ts = orderHiddenSince(order, now);
+  return ts !== null && now - ts > HIDDEN_WINDOW_MS;
+}
+
+export async function fetchAllOrders({ status, paymentStatus, search, includeHidden } = {}) {
+  // The `or` filter below is the server-side hiding rule. PostgREST syntax
+  // escapes commas/brackets in the value, so the search term is stripped of
+  // those characters first (same as before).
+  const cutoff = new Date(Date.now() - HIDDEN_WINDOW_MS).toISOString();
+  // Server-side hiding rule, expressed as a single PostgREST `or` so counts and
+  // paging stay correct. Every status-change path (admin updateOrderStatus,
+  // the payment-fulfilment edge function, and the expire-abandoned-orders job)
+  // sets orders.updated_at, so that is the reliable server-side timestamp;
+  // order_status_history.created_at is the same instant and is used by the
+  // client-side helper below. Embedded columns cannot be filtered in PostgREST,
+  // so the history table is only consulted after the row comes back.
+  const orFilter = `or(status.not.in.(${HIDDEN_STATUSES.join(',')}),status.in.(cancelled,expired).and(updated_at.gte.${cutoff}))`;
+
+  let query = supabase.from('orders').select('*, order_items(*), order_status_history(*)').order('created_at', { ascending: false });
+  if (!includeHidden) query = query.or(orFilter);
   if (status) query = query.eq('status', status);
   if (paymentStatus) query = query.eq('payment_status', paymentStatus);
   // Commas and brackets would break the .or() filter syntax, so strip them.
