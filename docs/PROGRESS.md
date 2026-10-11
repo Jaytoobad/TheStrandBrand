@@ -250,4 +250,39 @@
   deploy needed). Agent still OFF by default; no real SMS/email/
   payment calls.
 
-## Phase 6: Final verification and report — NOT STARTED
+## Phase 6: Final verification and report — DONE (this chat)
+- Read-only project audit written to docs/AUDIT-2026-10.md
+  (frontend, all 7 Edge Functions + shared, database
+  migrations 0001–0025, config, test coverage).
+- **Email bug (error_reports id 41) root-caused**: order
+  confirmation emails called the non-existent Brevo route
+  /v3/smtpEmail (commit 7c6ceec). Fixed in repo by 4e5a667
+  (route /v3/smtp/email + htmlContent), verified against
+  Brevo's CURRENT official docs. 404s continued until
+  2026-10-10 because the deployed paystack-webhook (and,
+  until Phase 4, verify-payment) still ran the old bundle.
+  Added 6 regression tests with mocked fetch (no real
+  email): supabase/functions/_shared/order-email.test.ts.
+- **SAFE FIX applied**: supabase/migrations/0026_hardening.sql
+  — 8 `create index if not exists` on unindexed FKs
+  (admin_accounts granted_by/revoked_by, admin_activity
+  admin_id, admin_audit_log target_user_id, error_reports
+  user_id, order_items product_id/variant_id, wishlists
+  product_id). Additive only; NOT applied — NEEDS OWNER
+  `supabase db push`. No RLS policy, index or function
+  grant was changed; prepared RLS-rewrite SQL and idempotent
+  REVOKE statements live in docs/AUDIT-2026-10.md only.
+- No Edge Function code changed → no function deploy
+  triggered by this phase.
+- `npm run build` passes. `npx vitest run` x3:
+  - Run 1: "Test Files 21 passed (21) | Tests 337 passed (337)"
+  - Run 2: "Test Files 22 passed (22) | Tests 343 passed (343)"
+  - Run 3: "Test Files 22 passed (22) | Tests 343 passed (343)"
+- `npm audit`: 0 vulnerabilities. `npm outdated`: patch/minor
+  updates only (react 19 is a major — not taken).
+- Merged to main, pushed. Vercel auto-deploys.
+- NEEDS OWNER: deploy paystack-webhook + verify-payment
+  (Brevo fix); apply migrations 0025 + 0026; set
+  CRON_SECRET on ai-error-triage; rotate the cron token
+  committed in migration 0024; review prepared RLS
+  rewrites; delete dead src/services/purge.js.
