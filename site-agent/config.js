@@ -124,6 +124,12 @@ export const CONFIG = {
     serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   },
 
+  // Site Agent Gateway (narrow token, replaces service-role key in CI)
+  gateway: {
+    url: process.env.SITE_AGENT_GATEWAY_URL || '',
+    token: process.env.SITE_AGENT_GATEWAY_TOKEN || '',
+  },
+
   // Site URL for health checks
   siteUrl: process.env.SITE_URL || 'https://thestrandbrand.com',
 

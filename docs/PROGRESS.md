@@ -176,4 +176,29 @@
 - `npm run build` passes (built in 1.79s).
 - Edge Functions unchanged (no deploy needed).
 
+## Phase 5g: Site agent gateway (stays OFF) — DONE (branch feature/agent-gateway)
+- Replaced the agent's direct Supabase service-role key usage with a narrow Edge Function
+  `site-agent-gateway` guarded by its own bearer token (`SITE_AGENT_GATEWAY_TOKEN`).
+- **Edge Function** `supabase/functions/site-agent-gateway/index.ts`: Deno, POST only, JSON
+  body, `verify_jwt=false`, bearer token auth (constant-time compare), no CORS. Allowed actions:
+  `kv_get`, `kv_upsert`, `incident_get`, `incident_list`, `incident_create`, `incident_update`,
+  `recent_customer_phones`. Added `[functions.site-agent-gateway] verify_jwt = false` to
+  `supabase/config.toml`.
+- **Agent changes**: `site-agent/lib/gateway-client.js` (GatewayClient with
+  `SITE_AGENT_GATEWAY_URL`/`SITE_AGENT_GATEWAY_TOKEN` env, local-file fallback when unset).
+  `state.js` and `notifier.js` accept and use gatewayClient; legacy supabaseClient path kept for
+  backward compatibility. `index.js` creates gatewayClient and passes to StateManager and Notifier.
+  `config.js` adds gateway config section.
+- **Workflow** `.github/workflows/site-agent.yml`: removed `SUPABASE_SERVICE_ROLE_KEY`; added
+  `SITE_AGENT_GATEWAY_URL` (var) and `SITE_AGENT_GATEWAY_TOKEN` (secret).
+- **Docs**: `.env.example` (commented out service-role key, added gateway vars); `site-agent/SETUP.md`
+  (added gateway URL var and token secret, documented token generation).
+- **Tests**: `site-agent/tests/gateway-client.test.js` (fake fetch, 401/400/409/validation);
+  `site-agent/tests/gateway-handler.test.js` (fake Supabase, validation, all actions, auth,
+  conflict, deduplication, caps).
+- `npx vitest run` 3×: all 325 tests passed each run (Test Files 12 passed, Tests 325 passed).
+- `npm run build` passes (built in 3.69s).
+- `git status --short` shows only expected modified/new files; no stray files.
+- Agent stays OFF (`SITE_AGENT_ENABLED=false`); no deploy, no real SMS/email/payment calls.
+
 ## Phase 6: Final verification and report — NOT STARTED

@@ -95,8 +95,9 @@ jobs:
           AI_MAX_RETRIES: ${{ vars.AI_MAX_RETRIES }}
           AI_BACKOFF_BASE_MS: ${{ vars.AI_BACKOFF_BASE_MS }}
 
-          # Supabase (agent state table + minimal customer read).
+          # Supabase (agent state table + minimal customer read via gateway).
           # Without these the agent keeps state in a local file and
           # sends no customer SMS.
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SITE_AGENT_GATEWAY_URL: ${{ vars.SITE_AGENT_GATEWAY_URL }}
+          SITE_AGENT_GATEWAY_TOKEN: ${{ secrets.SITE_AGENT_GATEWAY_TOKEN }}

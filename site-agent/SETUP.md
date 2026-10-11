@@ -60,7 +60,8 @@ owner turns it on. Merging any of it to `main` starts nothing.
 | `AI_DAILY_COST_CAP_USD` | Daily cost cap | `10` |
 | `AI_REQUESTS_PER_MINUTE` | Sliding-window rate limit | `10` |
 | `AI_MAX_RETRIES` / `AI_BACKOFF_BASE_MS` | 429 retry policy | `3` / `1000` |
-| `SUPABASE_URL` | Project URL for state + customer read | (empty) |
+| `SUPABASE_URL` | Project URL for health check + gateway base | (empty) |
+| `SITE_AGENT_GATEWAY_URL` | Supabase project URL for gateway function | (empty) |
 
 ## Repository secrets (Settings → Variables and secrets → Secrets)
 
@@ -74,7 +75,7 @@ owner turns it on. Merging any of it to `main` starts nothing.
 | `VERCEL_PROJECT_ID` / `VERCEL_ORG_ID` | Vercel project/team IDs |
 | `DEPLOY_TOKEN` | Fine-grained GitHub token (below) |
 | `GEMINI_API_KEY` | https://aistudio.google.com/apikey (free tier) |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase project API keys |
+| `SITE_AGENT_GATEWAY_TOKEN` | Generate locally: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 
 ## Phone numbers
 
@@ -91,13 +92,20 @@ and `0XXXXXXXXX` automatically and rejects anything else.
 - **`VERCEL_TOKEN`**: API token scoped to this project.
   Used only for rollback (`POST /v1/projects/{id}/rollback/{deploymentId}`,
   `teamId` query param).
+- **`SITE_AGENT_GATEWAY_TOKEN`**: Narrow bearer token for the
+  `site-agent-gateway` Edge Function. Generate locally
+  (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`),
+  set as a GitHub secret, and deploy the function with
+  `supabase secrets set SITE_AGENT_GATEWAY_TOKEN=<token>`.
+  The function runs with the service-role key internally;
+  the token never leaves the gateway.
 - **Protected areas** (payments, orders, auth, secrets,
   migrations, database, webhooks, PII) are never auto-fixed
   unless `AUTO_FIX_PROTECTED_AREAS=true` — leave it `false`.
-- **Customer SMS** needs the minimal Supabase read to work
-  in the GitHub workflow. That access is a NEEDS OWNER
-  decision (see the Phase 5 report); until then the agent
-  sends admin alerts only.
+- **Customer SMS** uses the gateway's `recent_customer_phones`
+  action: a minimal read of de-duplicated phone numbers from
+  paid orders in the configured window. No names, emails,
+  or order data leave the function.
 - Redaction: names, emails, phones and API keys are
   redacted before anything is sent to Gemini. Tests prove
   the request body never contains raw PII.

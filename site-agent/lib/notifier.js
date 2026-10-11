@@ -2,16 +2,16 @@
 // SMS and email notification manager with deduplication and caps.
 
 import crypto from 'crypto';
+import { createGatewayClientFromEnv } from './gateway-client.js';
 
 export class Notifier {
-  constructor({ config, smsAdapter, stateManager, emailSender = null, supabaseClient = null }) {
+  constructor({ config, smsAdapter, stateManager, emailSender = null, supabaseClient = null, gatewayClient = null }) {
     this.config = config;
     this.sms = smsAdapter;
     this.email = emailSender;
     this.state = stateManager;
-    // Optional @supabase/supabase-js client (service role) used
-    // only for the minimal customer read in getAffectedCustomers.
     this.supabase = supabaseClient;
+    this.gateway = gatewayClient ?? createGatewayClientFromEnv();
     this.dailySmsCount = 0;
   }
 
@@ -174,11 +174,45 @@ export class Notifier {
   }
 
   async getAffectedCustomers(incident) {
+    // Prefer the gateway client (narrow token, no service-role key in CI).
+    // Fall back to legacy direct Supabase client for backward compatibility.
+    // If neither is configured, return empty (dry-run / tests).
+    if (this.gateway.enabled) {
+      return this.getAffectedCustomersViaGateway(incident);
+    }
     if (!this.config.supabase.url || !this.config.supabase.serviceRoleKey || !this.supabase) {
       console.log('Supabase not configured, cannot fetch customer list');
       return [];
     }
+    return this.getAffectedCustomersDirect(incident);
+  }
 
+  async getAffectedCustomersViaGateway(incident) {
+    const days = this.config.sms.customerOrderWindowDays || 30;
+    const cap = this.config.sms.maxRecipientsPerIncident || 100;
+    try {
+      const { phones } = await this.gateway.recentCustomerPhones(days, cap);
+      const optOut = new Set(
+        (this.config.sms.optOutPhones || [])
+          .map(p => String(p).trim())
+          .filter(Boolean),
+      );
+      const seen = new Set();
+      const customers = [];
+      for (const phone of phones || []) {
+        const normalized = String(phone || '').trim();
+        if (!normalized || seen.has(normalized) || optOut.has(normalized)) continue;
+        seen.add(normalized);
+        customers.push({ phone: normalized, hash: this.hashPhone(normalized) });
+      }
+      return customers;
+    } catch (e) {
+      console.error('Failed to fetch affected customers via gateway:', e.message);
+      return [];
+    }
+  }
+
+  async getAffectedCustomersDirect(incident) {
     // Minimal read: ONLY customer_phone of orders created within
     // the configured window (default 30 days). No emails, names or
     // order contents are fetched. Server-side filter + limit.

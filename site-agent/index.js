@@ -11,19 +11,22 @@ import { FixEngine } from './lib/fix-engine.js';
 import { Notifier } from './lib/notifier.js';
 import { createSmsAdapter } from './lib/sms-adapter.js';
 import { createEmailSender } from './lib/email-sender.js';
+import { createGatewayClientFromEnv } from './lib/gateway-client.js';
 import { createClient } from '@supabase/supabase-js';
 
 export class SiteReliabilityAgent {
   constructor({ config = CONFIG } = {}) {
     this.config = config;
     this.supabaseClient = this.getSupabaseClient();
+    this.gatewayClient = createGatewayClientFromEnv();
     this.state = new StateManager({
       stateFile: config.paths.stateFile,
       supabaseClient: this.supabaseClient,
+      gatewayClient: this.gatewayClient,
     });
     this.emailSender = createEmailSender(config);
     this.smsAdapter = createSmsAdapter({ ...config, sms: { ...config.sms, emailAlertFn: this.emailSender ? (msg) => this.emailSender.send({ to: config.sms.adminPhone, subject: msg.subject, body: msg.body }) : null } });
-    this.notifier = new Notifier({ config, smsAdapter: this.smsAdapter, stateManager: this.state, emailSender: this.emailSender, supabaseClient: this.supabaseClient });
+    this.notifier = new Notifier({ config, smsAdapter: this.smsAdapter, stateManager: this.state, emailSender: this.emailSender, supabaseClient: this.supabaseClient, gatewayClient: this.gatewayClient });
     this.healthChecker = new HealthChecker({ config, supabaseClient: this.supabaseClient });
     this.incidentDetector = new IncidentDetector({ config, stateManager: this.state });
     this.analyzer = new Analyzer({ config, stateManager: this.state });
