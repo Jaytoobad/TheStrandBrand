@@ -45,6 +45,10 @@ export const CONFIG = {
     dailySmsCap: parseInt(process.env.DAILY_SMS_CAP || '500', 10),
     customerOrderWindowDays: parseInt(process.env.CUSTOMER_ORDER_WINDOW_DAYS || '30', 10),
     lowBalanceThreshold: parseInt(process.env.SMS_LOW_BALANCE_THRESHOLD || '50', 10),
+    // Phones that must never receive customer SMS (opt-out list).
+    optOutPhones: process.env.SMS_OPT_OUT_PHONES
+      ? process.env.SMS_OPT_OUT_PHONES.split(',').map(p => p.trim()).filter(Boolean)
+      : [],
   },
 
   // Email configuration (Brevo transactional API)

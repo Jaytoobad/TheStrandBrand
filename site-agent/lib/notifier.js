@@ -4,11 +4,14 @@
 import crypto from 'crypto';
 
 export class Notifier {
-  constructor({ config, smsAdapter, stateManager, emailSender = null }) {
+  constructor({ config, smsAdapter, stateManager, emailSender = null, supabaseClient = null }) {
     this.config = config;
     this.sms = smsAdapter;
     this.email = emailSender;
     this.state = stateManager;
+    // Optional @supabase/supabase-js client (service role) used
+    // only for the minimal customer read in getAffectedCustomers.
+    this.supabase = supabaseClient;
     this.dailySmsCount = 0;
   }
 
@@ -171,11 +174,45 @@ export class Notifier {
   }
 
   async getAffectedCustomers(incident) {
-    if (!this.config.supabase.url || !this.config.supabase.serviceRoleKey) {
+    if (!this.config.supabase.url || !this.config.supabase.serviceRoleKey || !this.supabase) {
       console.log('Supabase not configured, cannot fetch customer list');
       return [];
     }
-    return [];
+
+    // Minimal read: ONLY customer_phone of orders created within
+    // the configured window (default 30 days). No emails, names or
+    // order contents are fetched. Server-side filter + limit.
+    const days = this.config.sms.customerOrderWindowDays || 30;
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const cap = this.config.sms.maxRecipientsPerIncident || 100;
+
+    const { data, error } = await this.supabase
+      .from('orders')
+      .select('customer_phone')
+      .gte('created_at', cutoff)
+      .limit(cap);
+
+    if (error) {
+      console.error('Failed to fetch affected customers:', error.message);
+      return [];
+    }
+
+    // Opt-out list (SMS_OPT_OUT_PHONES) is always honoured, and
+    // duplicates are collapsed so one customer gets one SMS.
+    const optOut = new Set(
+      (this.config.sms.optOutPhones || [])
+        .map(p => String(p).trim())
+        .filter(Boolean),
+    );
+    const seen = new Set();
+    const customers = [];
+    for (const row of data || []) {
+      const phone = String(row.customer_phone || '').trim();
+      if (!phone || seen.has(phone) || optOut.has(phone)) continue;
+      seen.add(phone);
+      customers.push({ phone, hash: this.hashPhone(phone) });
+    }
+    return customers;
   }
 
   hashPhone(phone) {
