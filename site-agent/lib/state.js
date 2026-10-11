@@ -70,7 +70,11 @@ export class StateManager {
   incrementDailyCounter(key, amount = 1) {
     const today = this.getTodayKey();
     if (!this.state.dailyCounters[today]) {
-      this.state.dailyCounters[today] = { smsCount: 0, aiCostUsd: 0, incidentsCount: 0 };
+      this.state.dailyCounters[today] = { smsCount: 0, aiCostUsd: 0, incidentsCount: 0, aiCalls: 0 };
+    }
+    // Keys added later (e.g. aiCalls) must start at 0, not NaN.
+    if (typeof this.state.dailyCounters[today][key] !== 'number') {
+      this.state.dailyCounters[today][key] = 0;
     }
     this.state.dailyCounters[today][key] += amount;
     this.save();
