@@ -321,3 +321,39 @@
   → 200 OK (Server: Vercel). Live PrivacyPolicy chunk verified to contain the
   address text and `mailto:` link.
 - No Edge Function deploy needed (no function code changed).
+
+## Phase 8: Sync repo with database — DONE (this chat)
+- The owner's assistant applied the changes below to production
+  through Supabase already; this phase ONLY saves them as repo
+  files so the repo matches the database. Nothing was applied
+  from the repo (no `supabase db push`).
+- New `supabase/migrations/0027_admin_login_per_source.sql`
+  (additive, idempotent): `admin_login_attempts.source` column
+  + index on (email, source, attempted_at desc); new
+  `request_source_key()` (right-most plausible x-forwarded-for
+  hop, else cf-connecting-ip, else 'unidentified'; stable,
+  search_path '', revoked from public/anon/authenticated);
+  `is_admin_login_blocked` counts failures only where
+  source = request_source_key(); `record_admin_login_failure`
+  stores the source on each insert. Grants unchanged. Reason:
+  a stranger could lock the admin out by recording 8 failures
+  for the admin email; the block is now per email + caller
+  address.
+- Migrations 0025 and 0026 headers annotated "Already applied
+  to production on 2026-10-11."
+- ai-error-triage cron job unscheduled on 2026-10-11 (pg_net
+  missing, job failed every run). Re-enable only after: enabling
+  pg_net, setting a NEW CRON_SECRET, and making the function
+  fail closed when CRON_SECRET is unset.
+- `supabase/functions/ai-error-triage/index.ts`: auth check now
+  fails closed — 401 whenever CRON_SECRET is unset (was: check
+  skipped when unset). The function stays undeployed. Unit tests
+  added: `supabase/functions/ai-error-triage/index.test.ts`
+  (repo copy-pattern, since index.ts imports esm.sh at top level).
+- `docs/AUDIT-2026-10.md`: paystack-webhook redeployed
+  2026-10-10 15:26 UTC (no Brevo errors since 12:46 UTC);
+  removed from NEEDS OWNER.
+- `npm run build` passes (built in 6.37s).
+- `npx vitest run` passes: 23 test files, 349 tests
+  (343 + 6 new ai-error-triage auth tests).
+- Committed to main, pushed. Vercel auto-deploys.

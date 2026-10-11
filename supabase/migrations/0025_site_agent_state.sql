@@ -1,4 +1,5 @@
 -- Site Reliability Agent state (Phase 5a).
+-- Already applied to production on 2026-10-11.
 --
 -- Additive only: new tables + new functions. RLS enabled on both tables with
 -- ZERO policies, so anon / authenticated / public can read or write nothing.

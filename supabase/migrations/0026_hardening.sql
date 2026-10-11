@@ -1,5 +1,6 @@
 -- ============================================================================
 -- Phase 6 hardening — indexes on unindexed foreign keys.
+-- Already applied to production on 2026-10-11.
 --
 -- Additive only: CREATE INDEX IF NOT EXISTS. No table, policy, function
 -- or existing index is touched. Safe to re-run.
