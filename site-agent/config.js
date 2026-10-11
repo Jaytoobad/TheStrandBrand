@@ -80,12 +80,31 @@ export const CONFIG = {
     orgId: process.env.VERCEL_ORG_ID || '',
   },
 
-  // AI configuration (for analysis)
+  // AI configuration (root cause analysis). OFF by default:
+  // AI_ENABLED must be 'true' AND an API key must be present.
   ai: {
-    apiKey: process.env.AI_API_KEY || '',
-    model: process.env.AI_MODEL || 'gpt-4o-mini',
+    enabled: process.env.AI_ENABLED === 'true',
+    provider: process.env.AI_PROVIDER || 'gemini',
+    // Gemini API key (Google AI Studio). AI_API_KEY kept as fallback.
+    apiKey: process.env.GEMINI_API_KEY || process.env.AI_API_KEY || '',
+    // Free-tier model name, from env. Default is the Gemini free-tier
+    // model from Google's current docs (gemini-3.5-flash).
+    model: process.env.GEMINI_MODEL || process.env.AI_MODEL || 'gemini-3.5-flash',
+    // AI code fixes: 'pr_only' = fix/incident-<id> branch + PR only.
+    // Never auto-merge, never auto-deploy AI code.
+    patchMode: process.env.AI_PATCH_MODE || 'pr_only',
+    // Hard daily cap on AI calls (independent of cost).
+    dailyCallCap: parseInt(process.env.AI_DAILY_CALL_CAP || '50', 10),
     dailyCostCapUsd: parseFloat(process.env.AI_DAILY_COST_CAP_USD || '10'),
     maxTokensPerRequest: 4000,
+    requestsPerMinute: parseInt(process.env.AI_REQUESTS_PER_MINUTE || '10', 10),
+    maxRetries: parseInt(process.env.AI_MAX_RETRIES || '3', 10),
+    backoffBaseMs: parseInt(process.env.AI_BACKOFF_BASE_MS || '1000', 10),
+    gemini: {
+      // Google Generative Language API (current official docs)
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      defaultModel: 'gemini-3.5-flash',
+    },
   },
 
   // Cost/rate limits
