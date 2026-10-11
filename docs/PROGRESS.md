@@ -286,3 +286,22 @@
   CRON_SECRET on ai-error-triage; rotate the cron token
   committed in migration 0024; review prepared RLS
   rewrites; delete dead src/services/purge.js.
+
+## Phase 7: Privacy Policy — DONE (this chat)
+- Updated `src/pages/PrivacyPolicy.jsx` with 11 required sections per
+  owner's exact wording (Who we are, Information we collect, Why we use
+  it and our lawful basis, Who we share it with, Transfers outside
+  Ghana, How long we keep it, Security, Your rights, Cookies and local
+  storage, Children, Changes). Date updated to "Last updated 11 October
+  2026". Kept existing imports, usePageMeta, Links to /cookie-policy
+  and /contact, and CSS classes.
+- `npm run build` passes (built in ~4.7s).
+- `npx vitest run` passes (343 tests).
+- Committed to main, pushed. Vercel auto-deployed and verified
+  (`curl -sI https://thestrandbrand.com` → 200 OK).
+- Checked Terms, RefundPolicy, CookiePolicy for contradictions:
+  none found. CookiePolicy's "Reports are deleted after twelve months"
+  aligns with Privacy Policy's "Error logs: up to 12 months".
+  Retention periods stated in Privacy Policy (6 years orders/payments,
+  12 months error logs) are the owner's chosen defaults.
+- No Edge Function deploy needed (no function code changed).
