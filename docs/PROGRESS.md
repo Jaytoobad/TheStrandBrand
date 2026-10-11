@@ -305,3 +305,19 @@
   Retention periods stated in Privacy Policy (6 years orders/payments,
   12 months error logs) are the owner's chosen defaults.
 - No Edge Function deploy needed (no function code changed).
+
+## Phase 7b: Privacy Policy placeholders — DONE (this chat)
+- In `src/pages/PrivacyPolicy.jsx` ONLY, replaced the three "Who we are"
+  placeholders: `[BUSINESS LEGAL NAME]` → TheStrandBrand, `[BUSINESS ADDRESS]` →
+  2nd Circular Road, Cantonments, Accra, `[CONTACT EMAIL]` →
+  thestrandbrand26@gmail.com (as a `mailto:` link). Reworded the first sentence
+  to avoid repetition: "TheStrandBrand, 2nd Circular Road, Cantonments, Accra,
+  Ghana ("we", "us"), operates this store." Nothing else in the file changed.
+- `grep -rn "\[[A-Z ]*\]" src/pages` — no text placeholders remain (only JS
+  array-literal `[]` matches, no `[UPPERCASE]` placeholders).
+- `npm run build` passes (160 modules). `npx vitest run` passes (343 tests,
+  22 test files).
+- Committed (39699ee) to main, pushed. `curl -sI https://thestrandbrand.com`
+  → 200 OK (Server: Vercel). Live PrivacyPolicy chunk verified to contain the
+  address text and `mailto:` link.
+- No Edge Function deploy needed (no function code changed).
