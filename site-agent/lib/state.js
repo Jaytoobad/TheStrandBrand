@@ -5,13 +5,28 @@
 import fs from 'fs';
 import path from 'path';
 
+// Keys stored in the site_agent_kv table (one row each).
+const KV_KEYS = ['failureCounts', 'dailyCounters', 'rollbacks', 'lastCleanup'];
+
 export class StateManager {
-  constructor({ stateFile }) {
+  constructor({ stateFile, supabaseClient = null }) {
     this.stateFile = stateFile;
+    // Optional @supabase/supabase-js client (service role). When set,
+    // state lives in Supabase; the local file is NOT written. When
+    // absent (tests, dry-run, simulate), the local file is used.
+    this.supabase = supabaseClient;
+    this.remoteVersions = new Map(); // 'kv:<key>' | 'inc:<id>' -> version
+    this.dirty = false;
     this.state = this.load();
   }
 
   load() {
+    if (this.supabase) {
+      // Remote state is fetched asynchronously by initSupabase().
+      // Start from a safe default so the first run is correct even
+      // before the fetch resolves.
+      return this.getDefaultState();
+    }
     try {
       if (fs.existsSync(this.stateFile)) {
         const content = fs.readFileSync(this.stateFile, 'utf-8');
@@ -34,6 +49,11 @@ export class StateManager {
   }
 
   save() {
+    if (this.supabase) {
+      // Coalesce writes; they are pushed to Supabase by flush().
+      this.dirty = true;
+      return;
+    }
     try {
       const dir = path.dirname(this.stateFile);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -50,7 +70,11 @@ export class StateManager {
   incrementDailyCounter(key, amount = 1) {
     const today = this.getTodayKey();
     if (!this.state.dailyCounters[today]) {
-      this.state.dailyCounters[today] = { smsCount: 0, aiCostUsd: 0, incidentsCount: 0 };
+      this.state.dailyCounters[today] = { smsCount: 0, aiCostUsd: 0, incidentsCount: 0, aiCalls: 0 };
+    }
+    // Keys added later (e.g. aiCalls) must start at 0, not NaN.
+    if (typeof this.state.dailyCounters[today][key] !== 'number') {
+      this.state.dailyCounters[today][key] = 0;
     }
     this.state.dailyCounters[today][key] += amount;
     this.save();
@@ -63,6 +87,138 @@ export class StateManager {
 
   checkDailyCap(key, cap) {
     return this.getDailyCounter(key) < cap;
+  }
+
+  // ------------------------------------------------------------------
+  // Supabase backend (service-role client required).
+  // initSupabase() must be awaited once after construction, before the
+  // first read of remote state. flush() pushes local state to Supabase
+  // with optimistic locking; on a stale-version conflict it reloads
+  // remote state and retries once.
+  // ------------------------------------------------------------------
+
+  async initSupabase() {
+    if (!this.supabase) return;
+
+    const [kvRes, incRes] = await Promise.all([
+      this.supabase.from('site_agent_kv').select('key, value, version'),
+      this.supabase.from('site_agent_incidents').select('id, data, version'),
+    ]);
+
+    if (kvRes.error) {
+      console.error('Failed to load agent kv state:', kvRes.error.message);
+    } else {
+      for (const row of kvRes.data || []) {
+        this.remoteVersions.set(`kv:${row.key}`, row.version);
+        if (KV_KEYS.includes(row.key) && row.value && typeof row.value === 'object') {
+          this.state[row.key] = row.value;
+        }
+      }
+    }
+
+    if (incRes.error) {
+      console.error('Failed to load agent incidents:', incRes.error.message);
+    } else {
+      for (const row of incRes.data || []) {
+        this.remoteVersions.set(`inc:${row.id}`, row.version);
+        if (row.data && typeof row.data === 'object') {
+          this.state.incidents[row.id] = row.data;
+        }
+      }
+    }
+  }
+
+  // Refresh only the remote version stamps (no data merge). Used by the
+  // conflict retry in flush(): our local state already contains the
+  // changes we want to keep, so only the version numbers are re-read
+  // before writing again.
+  async refreshVersions() {
+    if (!this.supabase) return;
+
+    const [kvRes, incRes] = await Promise.all([
+      this.supabase.from('site_agent_kv').select('key, version'),
+      this.supabase.from('site_agent_incidents').select('id, version'),
+    ]);
+
+    if (!kvRes.error) {
+      for (const row of kvRes.data || []) {
+        this.remoteVersions.set(`kv:${row.key}`, row.version);
+      }
+    }
+    if (!incRes.error) {
+      for (const row of incRes.data || []) {
+        this.remoteVersions.set(`inc:${row.id}`, row.version);
+      }
+    }
+  }
+
+  async flush() {
+    if (!this.supabase || !this.dirty) return;
+    try {
+      await this.writeRemoteState();
+      this.dirty = false;
+    } catch (e) {
+      const conflict = String(e?.message || '').includes('agent_state_conflict');
+      if (conflict) {
+        console.warn('Agent state conflict: reloading versions and retrying once');
+        this.remoteVersions.clear();
+        await this.refreshVersions();
+        try {
+          await this.writeRemoteState();
+          this.dirty = false;
+        } catch (e2) {
+          console.error('Agent state write failed after retry:', e2.message);
+        }
+      } else {
+        console.error('Failed to flush agent state:', e.message);
+      }
+    }
+  }
+
+  async writeRemoteState() {
+    // KV rows first (failure counts, daily counters, rollbacks).
+    for (const key of KV_KEYS) {
+      const expected = this.remoteVersions.get(`kv:${key}`) || 0;
+      const { data, error } = await this.supabase.rpc('site_agent_upsert_kv', {
+        p_key: key,
+        p_value: this.state[key],
+        p_expected_version: expected,
+      });
+      if (error) throw error;
+      this.remoteVersions.set(`kv:${key}`, data);
+    }
+
+    // Incident rows.
+    for (const [id, incident] of Object.entries(this.state.incidents)) {
+      const expected = this.remoteVersions.get(`inc:${id}`) || 0;
+      if (expected === 0) {
+        const { error } = await this.supabase
+          .from('site_agent_incidents')
+          .insert({ id, data: incident, version: 1 });
+        if (error) {
+          // Row already exists remotely: force a reload of its version.
+          const { data: existing } = await this.supabase
+            .from('site_agent_incidents')
+            .select('version')
+            .eq('id', id)
+            .maybeSingle();
+          if (existing) {
+            this.remoteVersions.set(`inc:${id}`, existing.version);
+            throw new Error('agent_state_conflict incident ' + id);
+          }
+          throw error;
+        }
+        this.remoteVersions.set(`inc:${id}`, 1);
+      } else {
+        const { data, error } = await this.supabase.rpc('site_agent_update_incident', {
+          p_id: id,
+          p_data: incident,
+          p_expected_version: expected,
+        });
+        if (error) throw error;
+        this.remoteVersions.set(`inc:${id}`, data);
+      }
+    }
   }
 
   // Incident tracking

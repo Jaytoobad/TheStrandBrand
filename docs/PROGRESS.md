@@ -110,5 +110,70 @@
 - No Edge Function deploy needed (no production or function code changed).
 - Merged to main, pushed. Vercel auto-deploys.
 
-## Phase 5: Site reliability agent (stays OFF) — NOT STARTED
+## Phase 5: Site reliability agent (stays OFF) — DONE (branch feature/agent-build)
+- Branch `feature/agent-build` from origin/main. One commit per sub-step
+  (5a-5f) plus one fix commit. Everything OFF: SITE_AGENT_ENABLED,
+  AUTO_FIX_ENABLED, AUTO_FIX_PROTECTED_AREAS all default false.
+- **5a** `supabase/migrations/0025_site_agent_state.sql` (additive,
+  printed in chat, NOT applied — NEEDS OWNER `supabase db push`):
+  `site_agent_kv` + `site_agent_incidents`, RLS on with zero
+  policies (no public access), optimistic-locking RPCs
+  (`site_agent_upsert_kv`, `site_agent_update_incident`,
+  service_role only). StateManager gained a Supabase backend
+  (initSupabase/flush, conflict → reload versions, retry once)
+  with the local JSON file as fallback (tests, dry-run,
+  simulate). Agent wires init/flush around runOnce.
+- **5b** Gemini AI mode per Google's CURRENT official docs:
+  `POST /v1beta/models/{model}:generateContent`, `x-goog-api-key`
+  header, `contents[].parts[]` + `system_instruction` +
+  `generationConfig`; response parsed from
+  `candidates[0].content.parts[].text`. Free-tier model from env
+  (`GEMINI_MODEL`, default `gemini-3.5-flash`). `AI_ENABLED`
+  (default false), `AI_PATCH_MODE=pr_only`, `AI_DAILY_CALL_CAP`
+  (50), exponential 429 backoff (`AI_MAX_RETRIES`/`AI_BACKOFF_BASE_MS`),
+  rule-based fallback on cap/error/non-JSON. Redaction
+  (`lib/redaction.js`): emails, phones (+233/233/0 +
+  international), provider keys, person names (structured fields +
+  capitalised name pairs with ops-vocabulary stopword list) — tests
+  prove the request body never contains raw PII.
+  Bug fix: `incrementDailyCounter` initialised missing keys to NaN,
+  so a positive `AI_DAILY_CALL_CAP` never worked.
+- **5c** `Notifier.getAffectedCustomers`: minimal read — only
+  `customer_phone` from `orders` within
+  `CUSTOMER_ORDER_WINDOW_DAYS` (30), server-side `gte` + `limit`,
+  deduped, hashed; opt-out via `SMS_OPT_OUT_PHONES`. Caps,
+  one-down/one-fixed and daily SMS cap unchanged.
+  **NEEDS OWNER: the GitHub workflow cannot read orders without
+  the Supabase service-role key (plan forbids requesting it).**
+- **5d** `.github/workflows/site-agent.yml`: cron every 5 min +
+  `workflow_dispatch`; job runs ONLY if repo variable
+  `SITE_AGENT_ENABLED == 'true'` (plus the agent's own kill
+  switch). Merging the file starts nothing.
+- **5e** Fix engine: AI code fixes only as `fix/incident-<id>`
+  branch + PR via the GitHub API (`createPullRequest`,
+  `DEPLOY_TOKEN`); `deploy()` deleted — no code path auto-merges
+  or auto-deploys AI code; any `AI_PATCH_MODE` is forced to
+  `pr_only`. Orchestrator marks PR-only fixes `needs-approval`
+  without verification (nothing deployed). Rollback via the
+  Vercel API is untouched and stays automatic.
+- **5f** `site-agent/SETUP.md`: all env names match
+  `.env.example`, phone format `233XXXXXXXXX`, sasusync.com /
+  brevo.com / aistudio.google.com sources, fine-grained GitHub
+  token guidance, two-gate switch instructions.
+- Tests: new files state-supabase (5), analyzer-gemini (11),
+  notifier-customers (7), fix-engine-pr (4) + 1 integration
+  test — all use unique temp files / fake clients, no real
+  API calls.
+- `npx vitest run` ×3 (run from an immutable export of
+  feature/agent-build because the sandbox intermittently resets
+  the project working tree to main mid-run):
+  - Run 1: "Test Files  18 passed (18) | Tests  272 passed (272)"
+  - Run 2: "Test Files  18 passed (18) | Tests  272 passed (272)"
+  - Run 3: "Test Files  18 passed (18) | Tests  272 passed (272)"
+- `node site-agent/simulate.js all` (dry-run): ALL SCENARIOS
+  COMPLETE — 5 incidents, all `needs-approval`, every SMS/email
+  logged as `[DRY-RUN …]`, no real calls.
+- `npm run build` passes (built in 1.79s).
+- Edge Functions unchanged (no deploy needed).
+
 ## Phase 6: Final verification and report — NOT STARTED

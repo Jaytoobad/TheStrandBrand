@@ -1,6 +1,8 @@
 // site-agent/lib/analyzer.js
 // AI-powered root cause analysis and fix planning.
 
+import { redactObject } from './redaction.js';
+
 export class Analyzer {
   constructor({ config, stateManager }) {
     this.config = config;
@@ -227,38 +229,65 @@ export class Analyzer {
   }
 
   async aiAnalysis(incident, evidence) {
-    // Sanitize evidence for prompt injection protection
-    const safeEvidence = this.sanitizeForPrompt(evidence);
+    // Redact names, emails, phones and keys BEFORE anything
+    // goes to the AI provider.
+    const safeIncident = redactObject(incident);
+    const safeEvidence = redactObject(this.sanitizeForPrompt(evidence));
 
-    const prompt = this.buildAnalysisPrompt(incident, safeEvidence);
-    const provider = this.config.ai.provider;
+    const prompt = this.buildAnalysisPrompt(safeIncident, safeEvidence);
+    const provider = this.config.ai.provider || 'openai';
     const model = this.resolveModel(provider);
-    const endpoint = this.resolveEndpoint(provider);
+    const endpoint = this.resolveEndpoint(provider, model);
 
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${this.config.ai.apiKey}`,
-        'Content-Type': 'application/json',
-        ...(provider === 'anthropic'
-          ? { 'anthropic-version': '2023-06-01' }
-          : {}),
-      },
-      body: JSON.stringify(this.buildRequest(provider, model, prompt)),
-    });
+    const maxRetries = this.config.ai.maxRetries != null ? this.config.ai.maxRetries : 3;
+    const backoffBaseMs = this.config.ai.backoffBaseMs || 1000;
+    let lastError;
 
-    if (!response.ok) {
+    for (let attempt = 1; attempt <= maxRetries; attempt += 1) {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: this.buildHeaders(provider),
+        body: JSON.stringify(this.buildRequest(provider, model, prompt)),
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        const content = this.extractContent(provider, data);
+        if (!content) {
+          throw new Error('AI API returned no content');
+        }
+        return this.parseAiResponse(content, incident, evidence);
+      }
+
       const body = await (response.text ? response.text() : Promise.resolve(''));
-      throw new Error(`AI API error: ${response.status} ${body}`);
+      lastError = new Error(`AI API error: ${response.status} ${body}`);
+
+      // 429 = rate limited (free tier has low RPM/RPD limits).
+      // Exponential backoff, then retry.
+      if (response.status === 429 && attempt < maxRetries) {
+        const delayMs = backoffBaseMs * Math.pow(2, attempt - 1);
+        console.warn(`AI API rate limited (429); retry ${attempt}/${maxRetries} in ${delayMs}ms`);
+        await new Promise(r => setTimeout(r, delayMs));
+        continue;
+      }
+      break;
     }
 
-    const data = await response.json();
-    const content = this.extractContent(provider, data);
-    if (!content) {
-      throw new Error('AI API returned no content');
-    }
+    throw lastError;
+  }
 
-    return this.parseAiResponse(content, incident, evidence);
+  buildHeaders(provider) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (provider === 'gemini') {
+      // Google Generative Language API auth (current docs)
+      headers['x-goog-api-key'] = this.config.ai.apiKey;
+    } else {
+      headers['Authorization'] = `Bearer ${this.config.ai.apiKey}`;
+      if (provider === 'anthropic') {
+        headers['anthropic-version'] = '2023-06-01';
+      }
+    }
+    return headers;
   }
 
   // Pick the model: explicit config wins, otherwise the provider default.
@@ -269,15 +298,36 @@ export class Analyzer {
   }
 
   // Pick the endpoint: explicit config wins, otherwise the provider default.
-  resolveEndpoint(provider) {
+  // Gemini uses the generateContent REST endpoint:
+  // POST {baseUrl}/models/{model}:generateContent
+  resolveEndpoint(provider, model) {
+    if (provider === 'gemini') {
+      const gemini = this.config.ai.gemini || {};
+      const base = gemini.baseUrl || 'https://generativelanguage.googleapis.com/v1beta';
+      return `${base}/models/${model}:generateContent`;
+    }
     const defaults = this.config.ai[provider];
     return (defaults ? defaults.baseUrl : 'https://api.openai.com/v1') + '/chat/completions';
   }
 
-  // Provider payloads differ: Anthropic uses max_tokens at top level and
-  // system as a separate field, OpenAI/Gemini-compatible use messages.
+  // Provider payloads differ:
+  // - Gemini: contents[].parts[], system_instruction, generationConfig
+  // - Anthropic: max_tokens at top level, system as a separate field
+  // - OpenAI-compatible: messages array
   buildRequest(provider, model, prompt) {
     const systemPrompt = this.getSystemPrompt();
+    if (provider === 'gemini') {
+      return {
+        contents: [
+          { role: 'user', parts: [{ text: prompt }] },
+        ],
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        generationConfig: {
+          maxOutputTokens: this.config.ai.maxTokensPerRequest,
+          temperature: 0.1,
+        },
+      };
+    }
     if (provider === 'anthropic') {
       return {
         model,
@@ -299,8 +349,14 @@ export class Analyzer {
   }
 
   // Extract the text content from a provider response. The shape differs:
-  // OpenAI/Gemini -> choices[0].message.content, Anthropic -> content[0].text.
+  // Gemini -> candidates[0].content.parts[].text,
+  // OpenAI -> choices[0].message.content,
+  // Anthropic -> content[0].text.
   extractContent(provider, data) {
+    if (provider === 'gemini') {
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      return parts.map(p => p.text || '').join('');
+    }
     if (provider === 'anthropic') {
       const block = (data.content || [])[0];
       return block && block.type === 'text' ? block.text : '';

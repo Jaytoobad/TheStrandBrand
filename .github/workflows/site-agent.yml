@@ -1,0 +1,102 @@
+# Site Reliability Agent - scheduled health checks, incident
+# detection, alerts and (when separately enabled) fixes.
+#
+# THIS WORKFLOW IS INERT BY DEFAULT. The job runs ONLY when the
+# repository variable SITE_AGENT_ENABLED is exactly the string
+# 'true'. Until the owner sets that variable, every run (cron and
+# manual) is skipped. The agent itself has a second kill switch:
+# it does nothing unless the SITE_AGENT_ENABLED env var is 'true'.
+#
+# To switch ON (owner only): Settings -> Variables -> add
+#   SITE_AGENT_ENABLED = true
+# then also add the secrets/vars listed in site-agent/SETUP.md.
+# Everything stays off until that is done.
+name: Site Reliability Agent
+
+on:
+  schedule:
+    # Every 5 minutes. GitHub may delay scheduled runs under load.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  agent:
+    # The guard: runs ONLY if the repo variable is exactly 'true'.
+    if: ${{ vars.SITE_AGENT_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run agent once
+        run: node site-agent/index.js
+        env:
+          # Kill switches (agent refuses to run unless 'true')
+          SITE_AGENT_ENABLED: ${{ vars.SITE_AGENT_ENABLED }}
+          AUTO_FIX_ENABLED: ${{ vars.AUTO_FIX_ENABLED }}
+          AUTO_FIX_PROTECTED_AREAS: ${{ vars.AUTO_FIX_PROTECTED_AREAS }}
+
+          # Incident tuning
+          INCIDENT_CONFIRMATION_THRESHOLD: ${{ vars.INCIDENT_CONFIRMATION_THRESHOLD }}
+          MAX_FIX_ATTEMPTS: ${{ vars.MAX_FIX_ATTEMPTS }}
+          SITE_URL: ${{ vars.SITE_URL }}
+
+          # SMS (SasuSync). Unset key => dry-run adapter => nothing is sent.
+          SMS_PROVIDER: ${{ vars.SMS_PROVIDER }}
+          SASUSYNC_API_KEY: ${{ secrets.SASUSYNC_API_KEY }}
+          SASUSYNC_SENDER_ID: ${{ vars.SASUSYNC_SENDER_ID }}
+          ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
+          ALTERNATE_ADMIN_PHONE: ${{ secrets.ALTERNATE_ADMIN_PHONE }}
+          CUSTOMER_SMS_DELAY_MINUTES: ${{ vars.CUSTOMER_SMS_DELAY_MINUTES }}
+          MAX_SMS_RECIPIENTS_PER_INCIDENT: ${{ vars.MAX_SMS_RECIPIENTS_PER_INCIDENT }}
+          DAILY_SMS_CAP: ${{ vars.DAILY_SMS_CAP }}
+          CUSTOMER_ORDER_WINDOW_DAYS: ${{ vars.CUSTOMER_ORDER_WINDOW_DAYS }}
+          SMS_LOW_BALANCE_THRESHOLD: ${{ vars.SMS_LOW_BALANCE_THRESHOLD }}
+          SMS_OPT_OUT_PHONES: ${{ vars.SMS_OPT_OUT_PHONES }}
+
+          # Email (Brevo). Unset key => dry-run => nothing is sent.
+          BREVO_AGENT_API_KEY: ${{ secrets.BREVO_AGENT_API_KEY }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          EMAIL_FROM_NAME: ${{ vars.EMAIL_FROM_NAME }}
+          ADMIN_EMAILS: ${{ vars.ADMIN_EMAILS }}
+          EMAIL_DRY_RUN: ${{ vars.EMAIL_DRY_RUN }}
+
+          # Vercel (rollback only; nothing is deployed by the agent)
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_ROLLBACK_WINDOW_MINUTES: ${{ vars.VERCEL_ROLLBACK_WINDOW_MINUTES }}
+
+          # Git (fix/incident-<id> branches + pull requests)
+          GIT_REPO_URL: ${{ vars.GIT_REPO_URL }}
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+
+          # AI (Gemini). AI_ENABLED must be 'true' separately;
+          # no key => rule-based analysis only.
+          AI_ENABLED: ${{ vars.AI_ENABLED }}
+          AI_PROVIDER: ${{ vars.AI_PROVIDER }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          AI_PATCH_MODE: ${{ vars.AI_PATCH_MODE }}
+          AI_DAILY_CALL_CAP: ${{ vars.AI_DAILY_CALL_CAP }}
+          AI_DAILY_COST_CAP_USD: ${{ vars.AI_DAILY_COST_CAP_USD }}
+          AI_REQUESTS_PER_MINUTE: ${{ vars.AI_REQUESTS_PER_MINUTE }}
+          AI_MAX_RETRIES: ${{ vars.AI_MAX_RETRIES }}
+          AI_BACKOFF_BASE_MS: ${{ vars.AI_BACKOFF_BASE_MS }}
+
+          # Supabase (agent state table + minimal customer read).
+          # Without these the agent keeps state in a local file and
+          # sends no customer SMS.
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

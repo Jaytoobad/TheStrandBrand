@@ -16,11 +16,15 @@ import { createClient } from '@supabase/supabase-js';
 export class SiteReliabilityAgent {
   constructor({ config = CONFIG } = {}) {
     this.config = config;
-    this.state = new StateManager({ stateFile: config.paths.stateFile });
+    this.supabaseClient = this.getSupabaseClient();
+    this.state = new StateManager({
+      stateFile: config.paths.stateFile,
+      supabaseClient: this.supabaseClient,
+    });
     this.emailSender = createEmailSender(config);
     this.smsAdapter = createSmsAdapter({ ...config, sms: { ...config.sms, emailAlertFn: this.emailSender ? (msg) => this.emailSender.send({ to: config.sms.adminPhone, subject: msg.subject, body: msg.body }) : null } });
-    this.notifier = new Notifier({ config, smsAdapter: this.smsAdapter, stateManager: this.state, emailSender: this.emailSender });
-    this.healthChecker = new HealthChecker({ config, supabaseClient: this.getSupabaseClient() });
+    this.notifier = new Notifier({ config, smsAdapter: this.smsAdapter, stateManager: this.state, emailSender: this.emailSender, supabaseClient: this.supabaseClient });
+    this.healthChecker = new HealthChecker({ config, supabaseClient: this.supabaseClient });
     this.incidentDetector = new IncidentDetector({ config, stateManager: this.state });
     this.analyzer = new Analyzer({ config, stateManager: this.state });
     this.fixEngine = new FixEngine({ config, stateManager: this.state, analyzer: this.analyzer, healthChecker: this.healthChecker });
@@ -39,6 +43,9 @@ export class SiteReliabilityAgent {
       console.log('Agent disabled (SITE_AGENT_ENABLED=false)');
       return { success: true, skipped: true, reason: 'disabled' };
     }
+
+    // Load remote state (no-op with the local-file fallback).
+    await this.state.initSupabase();
 
     console.log(`[${new Date().toISOString()}] Starting health check...`);
 
@@ -60,6 +67,9 @@ export class SiteReliabilityAgent {
 
     // 5. Re-check previously failing incidents that might have recovered
     await this.checkRecovery();
+
+    // 6. Persist state (Supabase when configured, local file otherwise)
+    await this.state.flush();
 
     return { success: true, summary, newIncidents: newIncidents.length };
   }
@@ -106,6 +116,20 @@ export class SiteReliabilityAgent {
 
       try {
         const fixResult = await this.fixEngine.executeFix(incident, analysis);
+
+        // AI code fixes are PR-only: nothing was deployed, so
+        // there is nothing to verify and nothing to roll back.
+        // A human reviews and merges the fix/incident-<id> PR.
+        if (fixResult.action === 'pr-created') {
+          this.state.updateIncident(incident.id, { status: 'needs-approval', fixResult });
+          await this.notifier.sendAdminAlert(incident, 'needs_approval', {
+            area: 'ai-pr-created',
+            branch: fixResult.branch,
+            prUrl: fixResult.prUrl,
+          });
+          await this.writeIncidentReport(incident, analysis, fixResult, { healthy: null, note: 'PR-only fix, not deployed' });
+          return { success: true, fixResult };
+        }
 
         // Verify fix
         const verification = await this.fixEngine.verifyFix(incident);

@@ -154,7 +154,15 @@ export class FixEngine {
   }
 
   async applyCodeFix(incident, analysis) {
-    console.log(`[${incident.id}] Applying code fix...`);
+    console.log(`[${incident.id}] Applying code fix (PR-only mode)...`);
+
+    // AI code fixes are PR-only. There is NO code path that
+    // auto-merges or auto-deploys AI-generated code. Any other
+    // AI_PATCH_MODE value is rejected in favour of pr_only.
+    const patchMode = this.config.ai?.patchMode || 'pr_only';
+    if (patchMode !== 'pr_only') {
+      console.warn(`[${incident.id}] AI_PATCH_MODE="${patchMode}" is not supported; using pr_only`);
+    }
 
     const fixBranch = `fix/incident-${incident.id}`;
     const { selected } = analysis;
@@ -174,13 +182,16 @@ export class FixEngine {
 
       await this.gitCommitAndPush(fixBranch, `fix: resolve incident ${incident.id} - ${selected.cause}`);
 
-      if (incident.protectedArea && !this.config.autoFixProtectedAreas) {
-        await this.createPullRequest(fixBranch, incident, analysis);
-        return { success: true, action: 'pr-created', branch: fixBranch, requiresApproval: true };
-      } else {
-        const deployResult = await this.deploy(fixBranch);
-        return { success: true, action: 'code-fix', branch: fixBranch, deployResult };
-      }
+      // PR only: never auto-merge, never auto-deploy.
+      const pr = await this.createPullRequest(fixBranch, incident, analysis);
+      return {
+        success: true,
+        action: 'pr-created',
+        branch: fixBranch,
+        prUrl: pr.prUrl,
+        requiresApproval: true,
+        fixResult,
+      };
     } catch (e) {
       await this.gitCleanup(fixBranch);
       throw e;
@@ -291,17 +302,65 @@ describe('Incident ${incident.id} regression', () => {
     };
   }
 
-  async createPullRequest(branch, incident, analysis) {
-    console.log(`Would create PR for branch ${branch}`);
-    return { success: true, prUrl: 'https://github.com/.../pull/...' };
+  // Derive { owner, repo } from the configured git URL.
+  // Accepts https://github.com/owner/repo.git and
+  // git@github.com:owner/repo.git forms.
+  parseRepoUrl() {
+    const url = this.config.git.repoUrl || '';
+    const match = url.match(/github\.com[/:]([^/]+)\/([^/]+?)(?:\.git)?$/);
+    if (!match) return {};
+    return { owner: match[1], repo: match[2] };
   }
 
-  async deploy(branch) {
-    if (!this.config.git.deployToken) {
-      throw new Error('DEPLOY_TOKEN not configured');
+  async createPullRequest(branch, incident, analysis) {
+    console.log(`[${incident.id}] Creating pull request for ${branch}`);
+
+    const { owner, repo } = this.parseRepoUrl();
+    const token = this.config.git.deployToken;
+    if (!owner || !repo || !token) {
+      console.warn(`[${incident.id}] Cannot create PR: missing GIT_REPO_URL or DEPLOY_TOKEN`);
+      return { success: false, prUrl: null };
     }
-    console.log(`Would deploy branch ${branch}`);
-    return { success: true, method: 'placeholder', message: 'Deploy API would be called here' };
+
+    const solution = analysis.selected?.solution || analysis.selected?.selectedSolution;
+    const title = `fix: resolve incident ${incident.id} - ${analysis.selected?.cause}`;
+    const body = [
+      `Automated fix for incident ${incident.id}.`,
+      '',
+      `**Trigger:** ${incident.trigger}`,
+      `**Cause:** ${analysis.selected?.cause}`,
+      `**Solution:** ${solution?.description || 'see branch'}`,
+      `**Risk:** ${analysis.riskLevel || 'unknown'}`,
+      '',
+      'This pull request was created by the site reliability agent.',
+      'It must be reviewed and merged by a human. The agent never',
+      'auto-merges and never auto-deploys AI-generated code.',
+    ].join('\n');
+
+    const response = await fetch(`https://api.github.com/repos/${owner}/${repo}/pulls`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      body: JSON.stringify({
+        title,
+        body,
+        head: branch,
+        base: this.config.git.mainBranch || 'main',
+      }),
+    });
+
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`GitHub PR API failed: ${response.status} ${text}`);
+    }
+
+    const data = await response.json();
+    console.log(`[${incident.id}] Pull request created: ${data.html_url}`);
+    return { success: true, prUrl: data.html_url };
   }
 
   async gitCreateBranch(branch) {

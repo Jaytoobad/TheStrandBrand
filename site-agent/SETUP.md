@@ -1,0 +1,119 @@
+# Site Reliability Agent — Setup
+
+Status: **OFF**. Everything in `site-agent/` is inert until the
+owner turns it on. Merging any of it to `main` starts nothing.
+
+## How to switch the agent on (owner only)
+
+1. **Apply the state migration** (one time, owner only):
+   `supabase db push` (or paste `supabase/migrations/0025_site_agent_state.sql`
+   into the Supabase SQL editor). It creates the agent state tables
+   with RLS on and zero public access. Until it is applied, the
+   agent keeps state in a local JSON file (tests and dry-run work
+   this way).
+2. Add the **variables and secrets** below (GitHub: repo Settings
+   → Variables and secrets). Unset keys mean dry-run: nothing is
+   sent, nothing is deployed.
+3. Add repository variable **`SITE_AGENT_ENABLED` = `true`**.
+   `.github/workflows/site-agent.yml` (every 5 minutes + manual
+   run) runs ONLY when this variable is exactly the string `true`.
+   The agent itself has the same kill switch, so there are two
+   independent gates.
+4. Optional: `AI_ENABLED` = `true` plus `GEMINI_API_KEY` for
+   Gemini root-cause analysis. Without them the agent uses
+   rule-based analysis.
+5. Optional: `AUTO_FIX_ENABLED` = `true` to let the agent fix.
+   Fixes are PR-only (`AI_PATCH_MODE` = `pr_only`): the agent
+   opens `fix/incident-<id>` as a pull request and never
+   auto-merges and never auto-deploys. Rollback via the Vercel
+   API stays automatic.
+
+## Repository variables (Settings → Variables and secrets → Variables)
+
+| Variable | Purpose | Default in code |
+| --- | --- | --- |
+| `SITE_AGENT_ENABLED` | Master switch. Must be `true` | `false` |
+| `AUTO_FIX_ENABLED` | Allow fixes at all | `false` |
+| `AUTO_FIX_PROTECTED_AREAS` | Auto-fix protected areas (never recommended) | `false` |
+| `INCIDENT_CONFIRMATION_THRESHOLD` | Consecutive failures before an incident | `3` |
+| `MAX_FIX_ATTEMPTS` | Fix attempts per incident before human | `3` |
+| `SITE_URL` | Site to health-check | `https://thestrandbrand.com` |
+| `SMS_PROVIDER` | `sasusync` or `dry-run` | `dry-run` |
+| `SASUSYNC_SENDER_ID` | Approved sender ID (alphanumeric, ≤11 chars) | `StrandBrand` |
+| `CUSTOMER_SMS_DELAY_MINUTES` | Wait before customer "down" SMS | `5` |
+| `MAX_SMS_RECIPIENTS_PER_INCIDENT` | Cap per incident | `100` |
+| `DAILY_SMS_CAP` | Cap per day (admin + customer) | `500` |
+| `CUSTOMER_ORDER_WINDOW_DAYS` | Orders window for customer SMS | `30` |
+| `SMS_LOW_BALANCE_THRESHOLD` | SasuSync low-balance alert | `50` |
+| `SMS_OPT_OUT_PHONES` | Comma-separated numbers that never get SMS | (empty) |
+| `EMAIL_FROM` | Brevo verified sender address | (empty) |
+| `EMAIL_FROM_NAME` | Brevo sender name | `StrandBrand Alerts` |
+| `ADMIN_EMAILS` | Comma-separated alert recipients | (empty) |
+| `EMAIL_DRY_RUN` | `true` = log only | `true` |
+| `VERCEL_ROLLBACK_WINDOW_MINUTES` | How soon after a deploy a rollback is allowed | `60` |
+| `GIT_REPO_URL` | Repo for fix branches/PRs | (empty) |
+| `AI_ENABLED` | Enable Gemini analysis | `false` |
+| `AI_PROVIDER` | `gemini` | `gemini` |
+| `GEMINI_MODEL` | Free-tier model name | `gemini-3.5-flash` |
+| `AI_PATCH_MODE` | `pr_only` (only supported value) | `pr_only` |
+| `AI_DAILY_CALL_CAP` | Hard daily cap on AI calls | `50` |
+| `AI_DAILY_COST_CAP_USD` | Daily cost cap | `10` |
+| `AI_REQUESTS_PER_MINUTE` | Sliding-window rate limit | `10` |
+| `AI_MAX_RETRIES` / `AI_BACKOFF_BASE_MS` | 429 retry policy | `3` / `1000` |
+| `SUPABASE_URL` | Project URL for state + customer read | (empty) |
+
+## Repository secrets (Settings → Variables and secrets → Secrets)
+
+| Secret | Where from |
+| --- | --- |
+| `SASUSYNC_API_KEY` | https://sms.sasusync.com |
+| `ADMIN_PHONE` | Primary admin phone |
+| `ALTERNATE_ADMIN_PHONE` | Alternate admin phone |
+| `BREVO_AGENT_API_KEY` | https://brevo.com (transactional) |
+| `VERCEL_TOKEN` | Vercel API token (rollback scope, this project) |
+| `VERCEL_PROJECT_ID` / `VERCEL_ORG_ID` | Vercel project/team IDs |
+| `DEPLOY_TOKEN` | Fine-grained GitHub token (below) |
+| `GEMINI_API_KEY` | https://aistudio.google.com/apikey (free tier) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase project API keys |
+
+## Phone numbers
+
+Format **`233XXXXXXXXX`** — 12 digits, no `+`, no leading
+`0` (Ghana only). The agent normalises `+233XXXXXXXXX`
+and `0XXXXXXXXX` automatically and rejects anything else.
+
+## Tokens, scope and safety
+
+- **`DEPLOY_TOKEN`**: fine-grained GitHub personal access
+  token, this repository only, with `Contents: read and
+  write` and `Pull requests: read and write`. Never reuse
+  an account-wide or other-repo token.
+- **`VERCEL_TOKEN`**: API token scoped to this project.
+  Used only for rollback (`POST /v1/projects/{id}/rollback/{deploymentId}`,
+  `teamId` query param).
+- **Protected areas** (payments, orders, auth, secrets,
+  migrations, database, webhooks, PII) are never auto-fixed
+  unless `AUTO_FIX_PROTECTED_AREAS=true` — leave it `false`.
+- **Customer SMS** needs the minimal Supabase read to work
+  in the GitHub workflow. That access is a NEEDS OWNER
+  decision (see the Phase 5 report); until then the agent
+  sends admin alerts only.
+- Redaction: names, emails, phones and API keys are
+  redacted before anything is sent to Gemini. Tests prove
+  the request body never contains raw PII.
+
+## Run it locally (dry-run)
+
+```
+node site-agent/simulate.js all     # outage, bug, protected, recovery
+node site-agent/simulate.js outage  # one scenario
+```
+
+Simulation uses the dry-run SMS adapter and fake health
+checks: no real SMS, no real email, no real deploy.
+
+## Tests
+
+```
+npx vitest run
+```
