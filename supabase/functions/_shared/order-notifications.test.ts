@@ -1,6 +1,6 @@
 // Order Notification SMS Format Tests
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock Deno.env for tests
 const mockEnv = {
@@ -59,6 +59,28 @@ function toE164Ghana(phone: string) {
   return null;
 }
 
+// --- copy of sendCustomerOrderConfirmationSms (order-notifications.ts) ---
+async function sendCustomerOrderConfirmationSms(order: any) {
+  const to = toE164Ghana(order.customer_phone);
+  if (!to) {
+    return { skipped: true, reason: 'invalid phone' };
+  }
+
+  const firstName = order.customer_name?.split(' ')[0] || 'there';
+  const displayOrderNumber = order.order_number.startsWith('TSB-') ? order.order_number : 'TSB-' + order.order_number;
+  const trackLink = trackUrl(order);
+  const totalFormatted = Number(order.total).toFixed(2);
+
+  const message =
+    'Hi ' + firstName + '\u{1F90E}\n' +
+    'Thank you for your order #' + displayOrderNumber + '! We have received your payment of GH\u20b5' + totalFormatted + '.\n' +
+    'We will message you again when your order is packaged and ready for delivery.\n\n' +
+    'Track your order here: ' + trackLink + '\n\n' +
+    'Thank you for choosing The Strand Brand!\u{1F90E}';
+
+  return { to, message };
+}
+
 const sampleOrder = {
   id: 'test-id',
   order_number: 'TSB-20260919-001',
@@ -81,6 +103,26 @@ const sampleOrderMinimalAddress = {
   ...sampleOrder,
   delivery_area: null,
   delivery_digital_address: null,
+};
+
+const sampleOrderGuest = {
+  ...sampleOrder,
+  user_id: null,
+};
+
+const sampleOrderSignedIn = {
+  ...sampleOrder,
+  user_id: 'user-123',
+};
+
+const sampleOrderInvalidPhone = {
+  ...sampleOrder,
+  customer_phone: 'not-a-phone',
+};
+
+const sampleOrderMissingPhone = {
+  ...sampleOrder,
+  customer_phone: '',
 };
 
 describe('Order Notification SMS Formats', () => {
@@ -187,6 +229,80 @@ describe('Order Notification SMS Formats', () => {
       // Verified by the buildPackagedSms function existing and being used for 'packaged' status
       const sms = buildPackagedSms(sampleOrder);
       expect(sms).toContain('packaged and is ready for delivery');
+    });
+  });
+
+  describe('Customer order confirmation SMS (payment confirmed)', () => {
+    it('uses exact required format with first name and TSB- prefix', async () => {
+      const result = await sendCustomerOrderConfirmationSms(sampleOrder);
+      
+      expect(result.skipped).toBeUndefined();
+      expect(result.to).toBe('+233241234567');
+      expect(result.message).toContain('Hi Ama\u{1F90E}');
+      expect(result.message).toContain('Thank you for your order #TSB-20260919-001!');
+      expect(result.message).toContain('We have received your payment of GH\u20b51250.00.');
+      expect(result.message).toContain('We will message you again when your order is packaged and ready for delivery.');
+      expect(result.message).toContain('Track your order here: https://thestrandbrand.com/track-order?ref=TSB-20260919-001');
+      expect(result.message).toContain('Thank you for choosing The Strand Brand!\u{1F90E}');
+    });
+
+    it('adds TSB- prefix when missing from order_number', async () => {
+      const result = await sendCustomerOrderConfirmationSms(sampleOrderNoPrefix);
+      
+      expect(result.to).toBe('+233241234567');
+      expect(result.message).toContain('Thank you for your order #TSB-20260919-001!');
+      expect(result.message).not.toContain('TSB-TSB-');
+    });
+
+    it('falls back to "there" when customer_name is missing', async () => {
+      const orderNoName = { ...sampleOrder, customer_name: '' };
+      const result = await sendCustomerOrderConfirmationSms(orderNoName);
+      
+      expect(result.message).toContain('Hi there\u{1F90E}');
+    });
+
+    it('works identically for guest orders (user_id null)', async () => {
+      const result = await sendCustomerOrderConfirmationSms(sampleOrderGuest);
+      
+      expect(result.to).toBe('+233241234567');
+      expect(result.message).toContain('Hi Ama\u{1F90E}');
+      expect(result.message).toContain('Thank you for your order #TSB-20260919-001!');
+    });
+
+    it('works identically for signed-in orders (user_id present)', async () => {
+      const result = await sendCustomerOrderConfirmationSms(sampleOrderSignedIn);
+      
+      expect(result.to).toBe('+233241234567');
+      expect(result.message).toContain('Hi Ama\u{1F90E}');
+      expect(result.message).toContain('Thank you for your order #TSB-20260919-001!');
+    });
+
+    it('skips silently with invalid phone, no throw', async () => {
+      const result = await sendCustomerOrderConfirmationSms(sampleOrderInvalidPhone);
+      
+      expect(result.skipped).toBe(true);
+      expect(result.reason).toBe('invalid phone');
+    });
+
+    it('skips silently with missing phone, no throw', async () => {
+      const result = await sendCustomerOrderConfirmationSms(sampleOrderMissingPhone);
+      
+      expect(result.skipped).toBe(true);
+      expect(result.reason).toBe('invalid phone');
+    });
+
+    it('formats total with 2 decimals', async () => {
+      const orderWithCents = { ...sampleOrder, total: 1250.5 };
+      const result = await sendCustomerOrderConfirmationSms(orderWithCents);
+      
+      expect(result.message).toContain('GH\u20b51250.50');
+    });
+
+    it('reports SMS length within sensible limit', async () => {
+      const result = await sendCustomerOrderConfirmationSms(sampleOrder);
+      const length = result.message.length;
+      console.log(`Customer order confirmation SMS length: ${length} chars`);
+      expect(length).toBeLessThan(1530);
     });
   });
 });

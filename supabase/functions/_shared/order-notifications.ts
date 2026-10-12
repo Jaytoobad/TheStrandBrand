@@ -205,10 +205,33 @@ async function sendAdminOrderSms(order) {
   }
 }
 
+async function sendCustomerOrderConfirmationSms(order) {
+  const to = toE164Ghana(order.customer_phone);
+  if (!to) {
+    await reportNotificationError('Customer order confirmation SMS skipped: invalid or missing phone number.', { order_number: order.order_number, customer_phone: order.customer_phone });
+    return;
+  }
+
+  const firstName = order.customer_name?.split(' ')[0] || 'there';
+  const displayOrderNumber = order.order_number.startsWith('TSB-') ? order.order_number : 'TSB-' + order.order_number;
+  const trackLink = trackUrl(order);
+  const totalFormatted = Number(order.total).toFixed(2);
+
+  const message =
+    'Hi ' + firstName + '\u{1F90E}\n' +
+    'Thank you for your order #' + displayOrderNumber + '! We have received your payment of GH\u20b5' + totalFormatted + '.\n' +
+    'We will message you again when your order is packaged and ready for delivery.\n\n' +
+    'Track your order here: ' + trackLink + '\n\n' +
+    'Thank you for choosing The Strand Brand!\u{1F90E}';
+
+  await sendSms(to, message);
+}
+
 export async function sendOrderNotifications(order, items) {
   const results = await Promise.allSettled([
     sendOrderEmail(order, items),
     sendAdminOrderSms(order),
+    sendCustomerOrderConfirmationSms(order),
   ]);
   results.forEach((result) => {
     if (result.status === 'rejected') {
