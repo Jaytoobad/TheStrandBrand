@@ -344,10 +344,11 @@ describe('fetchAllOrders hiding rule', () => {
     expect(built.select).toHaveBeenCalledWith('*, order_items(*), order_status_history(*)');
     expect(built.or).toHaveBeenCalled();
     const orArg = built.or.mock.calls[0][0];
-    expect(orArg).toContain('status.not.in.(cancelled,expired)');
-    expect(orArg).toContain('updated_at.gte.');
+    // Exact filter string: flat or-list, no "or(" prefix, no ".and("
+    expect(orArg).toMatch(/^status\.not\.in\.\(cancelled,expired\),updated_at\.gte\.\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     // No includeHidden flag -> the hiding filter is applied.
-    expect(orArg).toContain('or(');
+    expect(orArg).not.toContain('or(');
+    expect(orArg).not.toContain('.and(');
   });
 
   it('does not add the hiding filter when includeHidden is true', async () => {
@@ -370,5 +371,44 @@ describe('fetchAllOrders hiding rule', () => {
     expect(built.eq).toHaveBeenCalledWith('status', 'cancelled');
     expect(built.eq).toHaveBeenCalledWith('payment_status', 'failed');
     expect(built.or).toHaveBeenCalledWith(expect.stringContaining('abc'));
+  });
+
+  it('applies BOTH the hiding filter AND the search filter when search is provided', async () => {
+    const chain = createMockQuery({ data: [], error: null });
+    supabase.from.mockReturnValueOnce(chain);
+
+    await fetchAllOrders({ search: 'TSB-123' });
+
+    const built = supabase.from.mock.results[0].value;
+    // Should have been called twice: once for hiding rule, once for search
+    expect(built.or).toHaveBeenCalledTimes(2);
+    const orCalls = built.or.mock.calls.map((c) => c[0]);
+    // First call: hiding rule filter
+    expect(orCalls[0]).toMatch(/^status\.not\.in\.\(cancelled,expired\),updated_at\.gte\.\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(orCalls[0]).not.toContain('or(');
+    expect(orCalls[0]).not.toContain('.and(');
+    // Second call: search filter
+    expect(orCalls[1]).toContain('TSB-123');
+    expect(orCalls[1]).toContain('order_number.ilike.%TSB-123%');
+    expect(orCalls[1]).toContain('customer_name.ilike.%TSB-123%');
+    expect(orCalls[1]).toContain('customer_email.ilike.%TSB-123%');
+  });
+
+  it('filter string has no ".and(" and balanced parentheses (parser-style)', async () => {
+    const chain = createMockQuery({ data: [], error: null });
+    supabase.from.mockReturnValueOnce(chain);
+
+    await fetchAllOrders();
+
+    const built = supabase.from.mock.results[0].value;
+    const orArg = built.or.mock.calls[0][0];
+    // No ".and(" substring
+    expect(orArg).not.toContain('.and(');
+    // Balanced parentheses: every '(' has a matching ')'
+    const open = (orArg.match(/\(/g) || []).length;
+    const close = (orArg.match(/\)/g) || []).length;
+    expect(open).toBe(close);
+    // Specifically: status.not.in.(cancelled,expired) has 1 pair
+    expect(open).toBe(1);
   });
 });

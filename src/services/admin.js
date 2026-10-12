@@ -313,7 +313,10 @@ export async function fetchAllOrders({ status, paymentStatus, search, includeHid
   // order_status_history.created_at is the same instant and is used by the
   // client-side helper below. Embedded columns cannot be filtered in PostgREST,
   // so the history table is only consulted after the row comes back.
-  const orFilter = `or(status.not.in.(${HIDDEN_STATUSES.join(',')}),status.in.(cancelled,expired).and(updated_at.gte.${cutoff}))`;
+  // .or() in supabase-js already wraps the argument as or=(...), so we pass a
+  // flat comma-separated list: show if status not cancelled/expired, OR if
+  // updated_at is within the 24h window.
+  const orFilter = `status.not.in.(${HIDDEN_STATUSES.join(',')}),updated_at.gte.${cutoff}`;
 
   let query = supabase.from('orders').select('*, order_items(*), order_status_history(*)').order('created_at', { ascending: false });
   if (!includeHidden) query = query.or(orFilter);
