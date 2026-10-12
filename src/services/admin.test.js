@@ -3,6 +3,9 @@ import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 vi.mock('../lib/supabaseClient', () => ({
   supabase: {
     from: vi.fn(),
+    storage: {
+      from: vi.fn(),
+    },
     auth: {
       getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'admin-user-id' } }, error: null }),
       getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: 'mock-token' } }, error: null }),
@@ -14,8 +17,20 @@ vi.mock('../lib/safeUrl', () => ({
   safeExternalUrl: vi.fn(() => true),
 }));
 
-import { fetchAllCustomers, fetchAllOrders, updateOrderStatus, isOrderHiddenByStatus, orderHiddenSince } from './admin.js';
+vi.mock('../lib/imageCompression', () => ({
+  compressImage: vi.fn(),
+}));
+
+vi.mock('../lib/imageUrl', () => ({
+  THUMB_WIDTH: 640,
+  thumbPath: vi.fn((p) => p.replace(/\.[^./]+$/, '') + '.thumb.jpg'),
+  BUCKET_PATH: '/storage/v1/object/public/product-images/',
+}));
+
+import { fetchAllCustomers, fetchAllOrders, updateOrderStatus, isOrderHiddenByStatus, orderHiddenSince, generateMissingThumbnails } from './admin.js';
 import { supabase } from '../lib/supabaseClient.js';
+import { compressImage } from '../lib/imageCompression.js';
+import { thumbPath, BUCKET_PATH } from '../lib/imageUrl.js';
 
 const originalFetch = global.fetch;
 
@@ -410,5 +425,437 @@ describe('fetchAllOrders hiding rule', () => {
     expect(open).toBe(close);
     // Specifically: status.not.in.(cancelled,expired) has 1 pair
     expect(open).toBe(1);
+  });
+});
+
+// --- generateMissingThumbnails ---
+
+const createMockStorage = () => {
+  const uploads = new Map();
+  return {
+    upload: vi.fn(async (path, file, options) => {
+      if (uploads.has(path) && options.upsert === false) {
+        return { error: { message: 'Duplicate' }, data: null };
+      }
+      uploads.set(path, { file, options });
+      return { error: null, data: { path } };
+    }),
+    getPublicUrl: vi.fn((path) => ({ data: { publicUrl: `${BUCKET_PATH}${path}` } })),
+    _uploads: uploads,
+  };
+};
+
+const createMockFetch = (responses) => {
+  let callIndex = 0;
+  return vi.fn(async (url, options = {}) => {
+    const response = responses[callIndex] || responses[responses.length - 1];
+    callIndex++;
+    return {
+      ok: response.ok !== false,
+      status: response.status || 200,
+      blob: async () => response.blob || new Blob(['fake-image'], { type: 'image/jpeg' }),
+      clone: function() { return this; },
+      json: async () => response.json || {},
+    };
+  });
+};
+
+describe('generateMissingThumbnails', () => {
+  let mockStorage;
+  let mockFetch;
+
+   beforeEach(() => {
+    vi.clearAllMocks();
+    // Reset supabase.from to clear any mockReturnValueOnce left by other describe blocks
+    supabase.from.mockReset();
+    mockStorage = createMockStorage();
+    supabase.storage.from.mockReturnValue(mockStorage);
+    mockFetch = createMockFetch([]);
+    global.fetch = mockFetch;
+    
+    // Mock supabase.from to return proper Promises for the specific queries used in generateMissingThumbnails
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: [], error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: [], error: null })),
+        };
+      }
+      // Fallback for other tests
+      return createMockQuery({ data: [], error: null });
+    });
+  });
+
+  afterAll(() => {
+    global.fetch = originalFetch;
+  });
+
+  it('skips images that already have thumbnails', async () => {
+    const productImages = [
+      { url: `${BUCKET_PATH}product1/photo1.jpg` },
+    ];
+    const categories = [
+      { image_url: `${BUCKET_PATH}categories/cat1.jpg` },
+    ];
+
+    // Create a completely fresh fetch mock for this test
+    const testFetch = vi.fn(async (url, options = {}) => {
+      return {
+        ok: true,
+        status: 200,
+        clone: () => ({ json: () => Promise.resolve({}) }),
+      };
+    });
+    global.fetch = testFetch;
+
+    // Mock supabase.from for this test
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: productImages, error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: categories, error: null })),
+        };
+      }
+      return createMockQuery({ data: [], error: null });
+    });
+
+    const onProgress = vi.fn();
+    const result = await generateMissingThumbnails(onProgress);
+
+    // Restore global.fetch for other tests
+    global.fetch = mockFetch;
+
+    expect(result.created).toBe(0);
+    expect(result.existed).toBe(2);
+    expect(result.failed).toBe(0);
+    expect(mockStorage.upload).not.toHaveBeenCalled();
+    expect(compressImage).not.toHaveBeenCalled();
+  });
+
+  it('creates thumbnails for images missing them', async () => {
+    const productImages = [
+      { url: `${BUCKET_PATH}product1/photo1.jpg` },
+    ];
+    const categories = [];
+
+    // First HEAD returns 404 (missing), then GET returns image blob
+    let headCalled = false;
+    mockFetch.mockImplementation(async (url, options = {}) => {
+      if (options.method === 'HEAD') {
+        headCalled = true;
+        return { ok: false, status: 404, clone: () => ({ json: () => Promise.resolve({}) }) };
+      }
+      return { ok: true, status: 200, blob: async () => new Blob(['image-data'], { type: 'image/jpeg' }) };
+    });
+
+    compressImage.mockResolvedValue(new File(['thumb'], 'photo1.thumb.jpg', { type: 'image/jpeg' }));
+
+    // Override the mock for this test
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: productImages, error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: categories, error: null })),
+        };
+      }
+      return createMockQuery({ data: [], error: null });
+    });
+
+    const onProgress = vi.fn();
+    const result = await generateMissingThumbnails(onProgress);
+
+    expect(result.created).toBe(1);
+    expect(result.existed).toBe(0);
+    expect(result.failed).toBe(0);
+    expect(compressImage).toHaveBeenCalledTimes(1);
+    expect(mockStorage.upload).toHaveBeenCalledTimes(1);
+    const uploadCall = mockStorage.upload.mock.calls[0];
+    expect(uploadCall[0]).toMatch(/\.thumb\.jpg$/);
+    expect(uploadCall[2]).toEqual({ cacheControl: '31536000', upsert: false });
+  });
+
+  it('handles download failures gracefully', async () => {
+    const productImages = [
+      { url: `${BUCKET_PATH}product1/photo1.jpg` },
+    ];
+    const categories = [];
+
+    // HEAD returns 404, GET returns 404
+    mockFetch.mockImplementation(async (url, options = {}) => {
+      if (options.method === 'HEAD') {
+        return { ok: false, status: 404, clone: () => ({ json: () => Promise.resolve({}) }) };
+      }
+      return { ok: false, status: 404, blob: async () => new Blob([], { type: 'image/jpeg' }) };
+    });
+
+    // Override the mock for this test
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: productImages, error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: categories, error: null })),
+        };
+      }
+      return createMockQuery({ data: [], error: null });
+    });
+
+    const result = await generateMissingThumbnails();
+
+    expect(result.created).toBe(0);
+    expect(result.existed).toBe(0);
+    expect(result.failed).toBe(1);
+    expect(result.details[0].status).toBe('failed');
+    expect(result.details[0].error).toContain('Failed to download');
+  });
+
+  it('handles compression failures gracefully', async () => {
+    const productImages = [
+      { url: `${BUCKET_PATH}product1/photo1.jpg` },
+    ];
+    const categories = [];
+
+    mockFetch.mockImplementation(async (url, options = {}) => {
+      if (options.method === 'HEAD') {
+        return { ok: false, status: 404, clone: () => ({ json: () => Promise.resolve({}) }) };
+      }
+      return { ok: true, status: 200, blob: async () => new Blob(['image-data'], { type: 'image/jpeg' }) };
+    });
+
+    compressImage.mockRejectedValue(new Error('Compression failed'));
+
+    // Override the mock for this test
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: productImages, error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: categories, error: null })),
+        };
+      }
+      return createMockQuery({ data: [], error: null });
+    });
+
+    const result = await generateMissingThumbnails();
+
+    expect(result.created).toBe(0);
+    expect(result.existed).toBe(0);
+    expect(result.failed).toBe(1);
+    expect(result.details[0].status).toBe('failed');
+    expect(result.details[0].error).toContain('Compression failed');
+  });
+
+  it('handles upload failures gracefully', async () => {
+    const productImages = [
+      { url: `${BUCKET_PATH}product1/photo1.jpg` },
+    ];
+    const categories = [];
+
+    mockFetch.mockImplementation(async (url, options = {}) => {
+      if (options.method === 'HEAD') {
+        return { ok: false, status: 404, clone: () => ({ json: () => Promise.resolve({}) }) };
+      }
+      return { ok: true, status: 200, blob: async () => new Blob(['image-data'], { type: 'image/jpeg' }) };
+    });
+
+    compressImage.mockResolvedValue(new File(['thumb'], 'photo1.thumb.jpg', { type: 'image/jpeg' }));
+    mockStorage.upload.mockRejectedValueOnce(new Error('Upload failed'));
+
+    // Override the mock for this test
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: productImages, error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: categories, error: null })),
+        };
+      }
+      return createMockQuery({ data: [], error: null });
+    });
+
+    const result = await generateMissingThumbnails();
+
+    expect(result.created).toBe(0);
+    expect(result.existed).toBe(0);
+    expect(result.failed).toBe(1);
+    expect(result.details[0].status).toBe('failed');
+    expect(result.details[0].error).toContain('Upload failed');
+  });
+
+  it('processes in batches and reports progress', async () => {
+    const productImages = Array.from({ length: 12 }, (_, i) => ({
+      url: `${BUCKET_PATH}product${i}/photo${i}.jpg`,
+    }));
+    const categories = [];
+
+    let headCallCount = 0;
+    mockFetch.mockImplementation(async (url, options = {}) => {
+      if (options.method === 'HEAD') {
+        headCallCount++;
+        return { ok: false, status: 404, clone: () => ({ json: () => Promise.resolve({}) }) };
+      }
+      return { ok: true, status: 200, blob: async () => new Blob(['image-data'], { type: 'image/jpeg' }) };
+    });
+
+    compressImage.mockResolvedValue(new File(['thumb'], 'thumb.jpg', { type: 'image/jpeg' }));
+
+    // Override the mock for this test
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: productImages, error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: categories, error: null })),
+        };
+      }
+      return createMockQuery({ data: [], error: null });
+    });
+
+    const onProgress = vi.fn();
+    const result = await generateMissingThumbnails(onProgress);
+
+    expect(result.created).toBe(12);
+    expect(result.existed).toBe(0);
+    expect(result.failed).toBe(0);
+    // Should have been called 3 times (batches of 5, 5, 2)
+    expect(onProgress).toHaveBeenCalledTimes(3);
+    const lastProgress = onProgress.mock.calls[onProgress.mock.calls.length - 1][0];
+    expect(lastProgress.processed).toBe(12);
+    expect(lastProgress.total).toBe(12);
+  });
+
+  it('deduplicates URLs from product_images and categories', async () => {
+    const sharedUrl = `${BUCKET_PATH}shared/photo.jpg`;
+    const productImages = [{ url: sharedUrl }];
+    const categories = [{ image_url: sharedUrl }];
+
+    mockFetch.mockImplementation(async (url, options = {}) => {
+      if (options.method === 'HEAD') {
+        return { ok: false, status: 404, clone: () => ({ json: () => Promise.resolve({}) }) };
+      }
+      return { ok: true, status: 200, blob: async () => new Blob(['image-data'], { type: 'image/jpeg' }) };
+    });
+
+    compressImage.mockResolvedValue(new File(['thumb'], 'photo.thumb.jpg', { type: 'image/jpeg' }));
+
+    // Override the mock for this test
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: productImages, error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: categories, error: null })),
+        };
+      }
+      return createMockQuery({ data: [], error: null });
+    });
+
+    const result = await generateMissingThumbnails();
+
+    expect(result.created).toBe(1);
+    expect(compressImage).toHaveBeenCalledTimes(1);
+    expect(mockStorage.upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores URLs not in the product-images bucket', async () => {
+    const productImages = [
+      { url: `${BUCKET_PATH}product1/photo1.jpg` },
+      { url: 'https://other-bucket.com/photo.jpg' },
+      { url: '/local/path.jpg' },
+    ];
+    const categories = [];
+
+    mockFetch.mockImplementation(async (url, options = {}) => {
+      if (options.method === 'HEAD') {
+        return { ok: false, status: 404, clone: () => ({ json: () => Promise.resolve({}) }) };
+      }
+      return { ok: true, status: 200, blob: async () => new Blob(['image-data'], { type: 'image/jpeg' }) };
+    });
+
+    compressImage.mockResolvedValue(new File(['thumb'], 'photo1.thumb.jpg', { type: 'image/jpeg' }));
+
+    // Override the mock for this test
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: productImages, error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: categories, error: null })),
+        };
+      }
+      return createMockQuery({ data: [], error: null });
+    });
+
+    const result = await generateMissingThumbnails();
+
+    expect(result.created).toBe(1);
+    expect(compressImage).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores URLs that are already thumbnails', async () => {
+    const productImages = [
+      { url: `${BUCKET_PATH}product1/photo1.thumb.jpg` },
+      { url: `${BUCKET_PATH}product2/photo2.jpg` },
+    ];
+    const categories = [];
+
+    mockFetch.mockImplementation(async (url, options = {}) => {
+      if (options.method === 'HEAD') {
+        return { ok: false, status: 404, clone: () => ({ json: () => Promise.resolve({}) }) };
+      }
+      return { ok: true, status: 200, blob: async () => new Blob(['image-data'], { type: 'image/jpeg' }) };
+    });
+
+    compressImage.mockResolvedValue(new File(['thumb'], 'photo2.thumb.jpg', { type: 'image/jpeg' }));
+
+    // Override the mock for this test
+    supabase.from.mockImplementation((table) => {
+      if (table === 'product_images') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: productImages, error: null })),
+        };
+      }
+      if (table === 'categories') {
+        return {
+          select: vi.fn().mockReturnValue(Promise.resolve({ data: categories, error: null })),
+        };
+      }
+      return createMockQuery({ data: [], error: null });
+    });
+
+    const result = await generateMissingThumbnails();
+
+    expect(result.created).toBe(1);
+    expect(compressImage).toHaveBeenCalledTimes(1);
   });
 });

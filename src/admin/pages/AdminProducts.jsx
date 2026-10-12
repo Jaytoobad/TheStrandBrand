@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchAllProducts, setProductActive } from '../../services/admin';
+import { fetchAllProducts, setProductActive, generateMissingThumbnails } from '../../services/admin';
 import { formatMoney, formatCategoryName } from '../../config/siteConfig';
 import { displayPrice, isSoldByLength, pricedVariants, totalStock } from '../../lib/pricing';
 import { useToast } from '../../context/ToastContext';
@@ -11,6 +11,7 @@ export default function AdminProducts() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [thumbProgress, setThumbProgress] = useState(null);
   const { showToast } = useToast();
 
   function load() {
@@ -32,14 +33,56 @@ export default function AdminProducts() {
     }
   }
 
+  async function handleGenerateThumbnails() {
+    setThumbProgress({ processed: 0, total: 0, created: 0, existed: 0, failed: 0, details: [] });
+    try {
+      const summary = await generateMissingThumbnails(setThumbProgress);
+      const msg = `Thumbnails: ${summary.created} created, ${summary.existed} already existed, ${summary.failed} failed.`;
+      showToast(msg, summary.failed ? 'warning' : 'success');
+    } catch (err) {
+      showToast('Thumbnail generation failed: ' + err.message, 'error');
+    } finally {
+      // Keep progress visible for a moment, then clear
+      setTimeout(() => setThumbProgress(null), 5000);
+    }
+  }
+
   if (loading) return <PageLoader />;
 
   return (
     <div>
       <div className="admin-header">
         <h1>Products</h1>
-        <Link to="/admin/products/new" className="btn btn-primary btn-sm">+ Add Product</Link>
+        <div className="admin-header-actions">
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={handleGenerateThumbnails}
+            disabled={!!thumbProgress}
+          >
+            {thumbProgress ? `Generating… ${thumbProgress.processed}/${thumbProgress.total}` : 'Generate missing thumbnails'}
+          </button>
+          <Link to="/admin/products/new" className="btn btn-primary btn-sm">+ Add Product</Link>
+        </div>
       </div>
+
+      {thumbProgress && (
+        <div className="thumb-progress" style={{ margin: '12px 0', padding: '12px', background: '#f5f5f5', borderRadius: '4px', fontSize: '14px' }}>
+          <div>Processed: {thumbProgress.processed} / {thumbProgress.total}</div>
+          <div>Created: {thumbProgress.created} | Existed: {thumbProgress.existed} | Failed: {thumbProgress.failed}</div>
+          {thumbProgress.details.length && (
+            <details style={{ marginTop: '8px' }}>
+              <summary style={{ cursor: 'pointer', color: '#666' }}>Details</summary>
+              <ul style={{ margin: '8px 0 0', paddingLeft: '20px', maxHeight: '200px', overflow: 'auto' }}>
+                {thumbProgress.details.map((d, idx) => (
+                  <li key={idx} style={{ color: d.status === 'created' ? 'green' : d.status === 'failed' ? 'red' : '#666' }}>
+                    {d.url} — {d.status}{d.error ? ': ' + d.error : ''}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
 
       {loadError && <LoadError what="products" onRetry={load} />}
 

@@ -1,7 +1,7 @@
 // Every photo uploaded to the `product-images` bucket also gets a small copy
 // (640px wide, ~60 KB) saved next to it as `<name>.thumb.jpg`. Cards and
 // category tiles use the small copy; product pages use the full photo.
-const BUCKET_PATH = '/storage/v1/object/public/product-images/';
+export const BUCKET_PATH = '/storage/v1/object/public/product-images/';
 
 export const THUMB_WIDTH = 640;
 

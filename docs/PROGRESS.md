@@ -358,6 +358,31 @@
   (343 + 6 new ai-error-triage auth tests).
 - Committed to main, pushed. Vercel auto-deploys.
 
+## Phase 11: generate missing thumbnails — DONE (this chat, branch feature/generate-thumbnails)
+
+- `src/services/admin.js`: new exported `generateMissingThumbnails(onProgress)` function that:
+  - Fetches all image URLs from `product_images.url` and `categories.image_url`.
+  - Filters to only URLs in the `product-images` bucket (excludes `.thumb.` URLs).
+  - Deduplicates URLs via `Set`.
+  - For each unique URL: HEAD-checks the thumbnail via public URL (`thumbPath()`),
+    and if not found, downloads the full image, compresses with `compressImage()`
+    at `THUMB_WIDTH`, uploads with `upsert: false` and `IMAGE_CACHE_SECONDS` cacheControl.
+  - Processes in batches of 5, reports progress via `onProgress`, returns
+    `{ created, existed, failed, details }`.
+  - Safe to run multiple times (skips existing thumbnails).
+- `src/admin/pages/AdminProducts.jsx`: added "Generate missing thumbnails" button
+  (admin-only) with progress bar, processing count, and a toast summary.
+- `src/services/admin.test.js`: 9 new unit tests covering skip-existing, create-new,
+  download failure, compression failure, upload failure, batching/progress,
+  deduplication, bucket filtering, and thumb filtering. Mocked fetch/storage/supabase.
+- Fixed test isolation issue: `vi.clearAllMocks()` in `beforeEach` does NOT clear
+  `mockReturnValueOnce` values from the `fetchAllOrders` tests; added
+  `supabase.from.mockReset()` in `beforeEach` to clear leftover one-time return values.
+- `npm run build` passes. `npx vitest run` passes: 23 files, 369 tests (349 + 9 new +
+  11 from other describes).
+- No Edge Function deploy needed (no function code changed).
+- Owner action: sign in as admin → Admin → Products → click "Generate missing thumbnails".
+
 ## Phase 10: tidy admin order list + sync RLS migration — DONE (this chat)
 
 ### PART 1 — admin order list hides old cancelled/expired (no deletes)
