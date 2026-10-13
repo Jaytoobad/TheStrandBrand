@@ -7,8 +7,11 @@ import { safeExternalUrl } from '../../lib/safeUrl';
 import { useToast } from '../../context/ToastContext';
 import PageLoader from '../../components/PageLoader';
 import StatusPill from '../components/StatusPill';
+import { THUMB_WIDTH, imageFallback, thumbUrl } from '../../lib/imageUrl';
 
 const STATUSES = ['pending_payment', 'paid', 'processing', 'packaged', 'delivered', 'cancelled', 'expired', 'refunded'];
+
+const PRODUCT_PLACEHOLDER = '/assets/placeholder-product.jpg';
 
 // "0241234567" -> "233241234567" for wa.me links
 function toWhatsAppNumber(phone) {
@@ -168,15 +171,33 @@ export default function AdminOrderDetails() {
           <section className="admin-panel">
             <h2>Items</h2>
             <div className="order-items-list">
-              {order.order_items.map((item) => (
-                <div key={item.id} className="order-item-row">
-                  <div className="order-item-name">
-                    <span>{item.product_name} × {item.quantity}</span>
-                    {item.variant_summary && <span className="order-item-variant">{item.variant_summary}</span>}
+              {order.order_items.map((item) => {
+                const images = item.product_images || [];
+                const image = images.find((entry) => entry.is_primary)?.url || images[0]?.url || PRODUCT_PLACEHOLDER;
+                return (
+                  <div key={item.id} className="order-item-row">
+                    <img
+                      className="order-item-image"
+                      src={thumbUrl(image)}
+                      alt={item.product_name}
+                      width={THUMB_WIDTH}
+                      height={Math.round(THUMB_WIDTH * 1.25)}
+                      loading="lazy"
+                      decoding="async"
+                      onError={imageFallback(image, PRODUCT_PLACEHOLDER)}
+                    />
+                    <div className="order-item-details">
+                      <div className="order-item-main">
+                        <div className="order-item-name">
+                          <span>{item.product_name} × {item.quantity}</span>
+                          {item.variant_summary && <span className="order-item-variant">{item.variant_summary}</span>}
+                        </div>
+                        <span className="order-item-price">{formatMoney(item.subtotal)}</span>
+                      </div>
+                    </div>
                   </div>
-                  <span className="order-item-price">{formatMoney(item.subtotal)}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <div className="summary-row"><span>Subtotal</span><span>{formatMoney(order.subtotal)}</span></div>
             <div className="summary-row"><span>Delivery ({order.delivery_region})</span><span>{formatMoney(order.delivery_fee)}</span></div>

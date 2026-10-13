@@ -333,7 +333,36 @@ export async function fetchAllOrders({ status, paymentStatus, search, includeHid
 export async function fetchAdminOrderById(id) {
   const { data, error } = await supabase.from('orders').select('*, order_items(*), order_status_history(*)').eq('id', id).single();
   if (error) throw error;
-  return data;
+
+  // Admin view shows the product photo next to each line, so resolve the
+  // primary image per item the same way the customer view does — a second
+  // query over the collected product_ids, then attach the rows per item.
+  // Deleted products (product_id null) simply get an empty list and show the
+  // placeholder; no RLS or migration change is involved.
+  const productIds = [...new Set((data.order_items || []).map((item) => item.product_id).filter(Boolean))];
+  const imagesByProduct = new Map();
+  if (productIds.length) {
+    const { data: images, error: imageError } = await supabase
+      .from('product_images')
+      .select('product_id, url, is_primary, sort_order')
+      .in('product_id', productIds)
+      .order('sort_order');
+    if (!imageError) {
+      for (const image of images || []) {
+        const productImages = imagesByProduct.get(image.product_id) || [];
+        productImages.push(image);
+        imagesByProduct.set(image.product_id, productImages);
+      }
+    }
+  }
+
+  return {
+    ...data,
+    order_items: (data.order_items || []).map((item) => ({
+      ...item,
+      product_images: imagesByProduct.get(item.product_id) || [],
+    })),
+  };
 }
 
 export async function updateOrderStatus(orderId, status, note) {

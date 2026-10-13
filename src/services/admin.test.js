@@ -27,7 +27,7 @@ vi.mock('../lib/imageUrl', () => ({
   BUCKET_PATH: '/storage/v1/object/public/product-images/',
 }));
 
-import { fetchAllCustomers, fetchAllOrders, updateOrderStatus, isOrderHiddenByStatus, orderHiddenSince, generateMissingThumbnails } from './admin.js';
+import { fetchAllCustomers, fetchAllOrders, updateOrderStatus, isOrderHiddenByStatus, orderHiddenSince, fetchAdminOrderById, generateMissingThumbnails } from './admin.js';
 import { supabase } from '../lib/supabaseClient.js';
 import { compressImage } from '../lib/imageCompression.js';
 import { thumbPath, BUCKET_PATH } from '../lib/imageUrl.js';
@@ -858,5 +858,108 @@ describe('generateMissingThumbnails', () => {
 
     expect(result.created).toBe(1);
     expect(compressImage).toHaveBeenCalledTimes(1);
+  });
+});
+
+// --- Admin order details: product photo per item ---
+
+describe('fetchAdminOrderById', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('attaches product_images to each item, picking the primary image first', async () => {
+    const order = {
+      id: 'order-1',
+      order_number: 'TSB-001',
+      order_items: [
+        { id: 'oi-1', product_id: 'prod-1', product_name: 'Wig A', quantity: 1, subtotal: 100 },
+        { id: 'oi-2', product_id: 'prod-2', product_name: 'Wig B', quantity: 2, subtotal: 200 },
+      ],
+      order_status_history: [],
+    };
+    const images = [
+      { product_id: 'prod-1', url: `${BUCKET_PATH}prod1/secondary.jpg`, is_primary: false, sort_order: 1 },
+      { product_id: 'prod-1', url: `${BUCKET_PATH}prod1/primary.jpg`, is_primary: true, sort_order: 0 },
+      { product_id: 'prod-2', url: `${BUCKET_PATH}prod2/only.jpg`, is_primary: true, sort_order: 0 },
+    ];
+
+    const orderChain = createMockQuery({ data: order, error: null });
+    const imagesChain = createMockQuery({ data: images, error: null });
+    supabase.from
+      .mockReturnValueOnce(orderChain)
+      .mockReturnValueOnce(imagesChain);
+
+    const result = await fetchAdminOrderById('order-1');
+
+    expect(supabase.from).toHaveBeenCalledWith('orders');
+    expect(supabase.from.mock.calls[1][0]).toBe('product_images');
+    expect(result.order_items[0].product_images).toHaveLength(2);
+    expect(result.order_items[0].product_images.find((i) => i.is_primary).url).toBe(`${BUCKET_PATH}prod1/primary.jpg`);
+    expect(result.order_items[1].product_images).toHaveLength(1);
+    expect(result.order_items[1].product_images[0].url).toBe(`${BUCKET_PATH}prod2/only.jpg`);
+  });
+
+  it('returns items with empty product_images when a product has no images', async () => {
+    const order = {
+      id: 'order-2',
+      order_number: 'TSB-002',
+      order_items: [
+        { id: 'oi-3', product_id: 'prod-3', product_name: 'No Photo Wig', quantity: 1, subtotal: 50 },
+      ],
+      order_status_history: [],
+    };
+
+    const orderChain = createMockQuery({ data: order, error: null });
+    const imagesChain = createMockQuery({ data: [], error: null });
+    supabase.from
+      .mockReturnValueOnce(orderChain)
+      .mockReturnValueOnce(imagesChain);
+
+    const result = await fetchAdminOrderById('order-2');
+
+    expect(result.order_items[0].product_images).toEqual([]);
+  });
+
+  it('does not query product_images and leaves product_images empty for items with null product_id', async () => {
+    const order = {
+      id: 'order-3',
+      order_number: 'TSB-003',
+      order_items: [
+        { id: 'oi-4', product_id: null, product_name: 'Deleted Product', quantity: 1, subtotal: 30 },
+      ],
+      order_status_history: [],
+    };
+
+    const orderChain = createMockQuery({ data: order, error: null });
+    supabase.from.mockReturnValueOnce(orderChain);
+
+    const result = await fetchAdminOrderById('order-3');
+
+    // Only the orders query ran — no second call for product_images.
+    expect(supabase.from).toHaveBeenCalledTimes(1);
+    expect(result.order_items[0].product_images).toEqual([]);
+  });
+
+  it('returns the order unchanged when the images query errors', async () => {
+    const order = {
+      id: 'order-4',
+      order_number: 'TSB-004',
+      order_items: [
+        { id: 'oi-5', product_id: 'prod-4', product_name: 'Wig C', quantity: 1, subtotal: 75 },
+      ],
+      order_status_history: [],
+    };
+
+    const orderChain = createMockQuery({ data: order, error: null });
+    const imagesChain = createMockQuery({ data: null, error: { message: 'permission denied' } });
+    supabase.from
+      .mockReturnValueOnce(orderChain)
+      .mockReturnValueOnce(imagesChain);
+
+    const result = await fetchAdminOrderById('order-4');
+
+    expect(result.order_items[0].product_images).toEqual([]);
+    expect(result.order_number).toBe('TSB-004');
   });
 });
