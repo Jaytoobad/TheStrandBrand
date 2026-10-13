@@ -452,3 +452,19 @@
   order-status-notifications allowed → 200 with that ACAO,
   disallowed → 200 with ACAO fallback.
 - Committed to main, pushed. Vercel auto-deploys.
+
+## Phase 12: product photo in Admin -> Order details — DONE
+- `src/services/admin.js:333 fetchAdminOrderById` now runs the same two-step
+  image lookup as the customer view (`order_items.product_id` ->
+  `product_images`, primary-first). No RLS, no migration, no edge function.
+- `src/admin/pages/AdminOrderDetails.jsx` Items section renders a small
+  thumbnail per line using the existing `thumbUrl` / `imageFallback` /
+  `PRODUCT_PLACEHOLDER` helpers (same pattern as
+  `src/pages/account/AccountOrderDetails.jsx`). Deleted products
+  (`product_id` null) show the placeholder. Text layout and prices unchanged.
+- `src/services/admin.test.js`: 4 new mocked-supabase tests — item with
+  image, item with no images, item with null product_id (no second query),
+  image-query error (item still renders with empty list).
+- `npm run build` passes; `npx vitest run` 382/382 pass (23 files).
+- No Supabase Edge Function code changed — no `supabase functions deploy`
+  needed. Committed to main, pushed; Vercel Ready (live site returns 200).
