@@ -421,3 +421,34 @@
   access rules identical, only performance." Re-running is a no-op
   (idempotent ALTER POLICY). No `supabase db push` was run.
 - No RLS policy logic changed; no payments/auth/orders logic changed.
+
+## Phase 11b: fix time-dependent test + redeploy SMS functions — DONE (this chat)
+- `src/services/admin.test.js`: the
+  `orderHiddenSince / isOrderHiddenByStatus` describe block called
+  the helpers without the `now` argument, so they used the real
+  wall clock while fixtures are fixed to BASE =
+  2026-10-11T22:00:00Z; once real time passed BASE+24h, "keeps a
+  cancelled order visible at 23h59m" failed. Added
+  `const NOW = Date.parse(BASE);` and passed NOW as the second
+  argument in every call in that block. No src code changed.
+  Audited all repo tests for wall-clock dependence: the rest use
+  fake timers (`vi.setSystemTime`), pure-function date inputs, or
+  times relative to `Date.now()` — none depend on the clock.
+- `npx vitest run` 3×: 23 files, 378 tests passed each run.
+  `npm run build` passes.
+- Deployed Edge Functions importing `_shared/order-notifications.ts`
+  (changed in 0217869, customer SMS on payment confirmed):
+  `verify-payment` and `paystack-webhook` (via `_shared/fulfil-payment.ts`)
+  and `order-status-notifications` (direct import). verify_jwt kept
+  exactly as before: verify-payment false, paystack-webhook false
+  (`--no-verify-jwt`), order-status-notifications true.
+  `supabase/config.toml` unchanged.
+- Smoke-tested all three with OPTIONS (no side effects, no
+  payment/SMS/email): verify-payment allowed Origin
+  (https://thestrandbrand.com) → 200 with that ACAO, disallowed
+  Origin → 200 with ACAO fallback (origin not reflected);
+  paystack-webhook → 401 "Invalid signature" (unsigned request
+  correctly rejected by the function's HMAC check);
+  order-status-notifications allowed → 200 with that ACAO,
+  disallowed → 200 with ACAO fallback.
+- Committed to main, pushed. Vercel auto-deploys.

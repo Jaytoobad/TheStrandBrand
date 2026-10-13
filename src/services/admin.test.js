@@ -292,6 +292,7 @@ describe('updateOrderStatus', () => {
 // --- Admin order list: 24h hide of cancelled / expired (no deletes) ---
 
 const BASE = '2026-10-11T22:00:00Z';
+const NOW = Date.parse(BASE);
 const order = (status, updated, created) => ({
   id: 'o-' + Math.random().toString(36).slice(2),
   order_number: 'TSB-001',
@@ -303,40 +304,40 @@ const order = (status, updated, created) => ({
 
 describe('orderHiddenSince / isOrderHiddenByStatus', () => {
   it('returns null for statuses that are never hidden', () => {
-    expect(orderHiddenSince(order('paid', BASE))).toBeNull();
-    expect(orderHiddenSince(order('refunded', BASE))).toBeNull();
-    expect(orderHiddenSince(order('pending_payment', BASE))).toBeNull();
-    expect(isOrderHiddenByStatus(order('delivered', BASE))).toBe(false);
+    expect(orderHiddenSince(order('paid', BASE), NOW)).toBeNull();
+    expect(orderHiddenSince(order('refunded', BASE), NOW)).toBeNull();
+    expect(orderHiddenSince(order('pending_payment', BASE), NOW)).toBeNull();
+    expect(isOrderHiddenByStatus(order('delivered', BASE), NOW)).toBe(false);
   });
 
   it('hides a cancelled order older than 24h (updated_at)', () => {
     const old = '2026-10-10T20:00:00Z'; // 26h before BASE
-    expect(orderHiddenSince(order('cancelled', old))).not.toBeNull();
-    expect(isOrderHiddenByStatus(order('cancelled', old))).toBe(true);
+    expect(orderHiddenSince(order('cancelled', old), NOW)).not.toBeNull();
+    expect(isOrderHiddenByStatus(order('cancelled', old), NOW)).toBe(true);
   });
 
   it('hides an expired order older than 24h (history timestamp)', () => {
     const old = '2026-10-10T20:00:00Z';
-    expect(orderHiddenSince(order('expired', old))).not.toBeNull();
-    expect(isOrderHiddenByStatus(order('expired', old))).toBe(true);
+    expect(orderHiddenSince(order('expired', old), NOW)).not.toBeNull();
+    expect(isOrderHiddenByStatus(order('expired', old), NOW)).toBe(true);
   });
 
   it('keeps a cancelled order visible at 23h59m (under the 24h window)', () => {
     const recent = '2026-10-11T22:01:00Z'; // 23h59m before BASE
-    expect(orderHiddenSince(order('cancelled', recent))).not.toBeNull();
-    expect(isOrderHiddenByStatus(order('cancelled', recent))).toBe(false);
+    expect(orderHiddenSince(order('cancelled', recent), NOW)).not.toBeNull();
+    expect(isOrderHiddenByStatus(order('cancelled', recent), NOW)).toBe(false);
   });
 
   it('keeps an expired order visible at 24h01m boundary is hidden', () => {
     const boundary = '2026-10-10T21:59:00Z'; // 24h01m before BASE
-    expect(isOrderHiddenByStatus(order('expired', boundary))).toBe(true);
+    expect(isOrderHiddenByStatus(order('expired', boundary), NOW)).toBe(true);
   });
 
   it('falls back to created_at when updated_at/history are absent', () => {
     const old = '2026-10-10T20:00:00Z';
     const o = { status: 'cancelled', updated_at: null, created_at: old, order_status_history: [] };
-    expect(orderHiddenSince(o)).not.toBeNull();
-    expect(isOrderHiddenByStatus(o)).toBe(true);
+    expect(orderHiddenSince(o, NOW)).not.toBeNull();
+    expect(isOrderHiddenByStatus(o, NOW)).toBe(true);
   });
 });
 
