@@ -41,6 +41,7 @@ function createConfig(overrides = {}) {
       senderId: 'StrandBrand',
       baseUrl: 'https://sms.sasusync.com/api/v1',
       adminPhone: '+233541988028',
+      alternateAdminPhone: '+233541988029',
       customerSmsDelayMinutes: 0, // Instant for demo
       maxRecipientsPerIncident: 10,
       dailySmsCap: 100,

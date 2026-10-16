@@ -70,7 +70,7 @@ Branch feature/agent-build. Everything off by default.
 5e Fix engine: AI code fixes go to a fix/incident-<id> branch + pull request only. Never auto-merge,
     never auto-deploy AI code, never touch protected areas. Rollback via Vercel API stays automatic.
 5f SETUP.md rewrite: correct names from .env.example (SASUSYNC_*, BREVO_AGENT_API_KEY, EMAIL_FROM,
-    ADMIN_EMAILS, ADMIN_PHONE, VERCEL_*), phone format 233XXXXXXXXX, sasusync.com,
+    ADMIN_EMAILS, ADMIN_PHONE, ALTERNATE_ADMIN_PHONE, VERCEL_*), phone format 233XXXXXXXXX, sasusync.com,
     fine-grained GitHub token, and how to switch it on by setting the repo variable.
 Run simulate in dry-run mode. Tests + build pass. Merge to main (workflow stays inert). Stop.
 

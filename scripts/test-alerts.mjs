@@ -25,6 +25,7 @@ function buildConfig() {
       senderId: process.env.SASUSYNC_SENDER_ID || 'StrandBrand',
       baseUrl: 'https://sms.sasusync.com/api/v1',
       adminPhone: process.env.ADMIN_PHONE || '',
+      alternateAdminPhone: process.env.ALTERNATE_ADMIN_PHONE || '',
       customerSmsDelayMinutes: parseInt(process.env.CUSTOMER_SMS_DELAY_MINUTES || '5', 10),
       maxRecipientsPerIncident: parseInt(process.env.MAX_SMS_RECIPIENTS_PER_INCIDENT || '100', 10),
       dailySmsCap: parseInt(process.env.DAILY_SMS_CAP || '500', 10),
@@ -42,6 +43,7 @@ async function main() {
     'SASUSYNC_API_KEY',
     'SASUSYNC_SENDER_ID',
     'ADMIN_PHONE',
+    'ALTERNATE_ADMIN_PHONE',
   ];
 
   console.log('=== Environment check ===');

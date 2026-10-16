@@ -18,6 +18,7 @@ export class Notifier {
   async sendAdminAlert(incident, type, details = {}) {
     const phones = [
       this.config.sms.adminPhone,
+      this.config.sms.alternateAdminPhone,
     ].filter(Boolean);
 
     const message = this.buildAdminMessage(incident, type, details);
@@ -25,7 +26,7 @@ export class Notifier {
 
     // SMS sending
     for (const phone of phones) {
-      const phoneType = 'primary';
+      const phoneType = phone === this.config.sms.adminPhone ? 'primary' : 'alternate';
       const key = `${incident.id}-${phoneType}-${type}`;
 
       if (this.state.wasAdminSmsSent(incident.id, key)) {

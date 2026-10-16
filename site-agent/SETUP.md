@@ -70,6 +70,7 @@ owner turns it on. Merging any of it to `main` starts nothing.
 | --- | --- |
 | `SASUSYNC_API_KEY` | https://sms.sasusync.com |
 | `ADMIN_PHONE` | Primary admin phone |
+| `ALTERNATE_ADMIN_PHONE` | Alternate admin phone |
 | `BREVO_AGENT_API_KEY` | https://brevo.com (transactional) |
 | `VERCEL_TOKEN` | Vercel API token (rollback scope, this project) |
 | `VERCEL_PROJECT_ID` / `VERCEL_ORG_ID` | Vercel project/team IDs |

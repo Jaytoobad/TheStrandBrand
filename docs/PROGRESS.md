@@ -468,3 +468,15 @@
 - `npm run build` passes; `npx vitest run` 382/382 pass (23 files).
 - No Supabase Edge Function code changed — no `supabase functions deploy`
   needed. Committed to main, pushed; Vercel Ready (live site returns 200).
+
+## Phase 14: Admin SMS single recipient — DONE
+- Supabase Edge Functions (`order-notifications.ts` shared module,
+  `ai-error-triage`): admin SMS now uses only `ADMIN_PHONE_NUMBER`;
+  `ADMIN_PHONE_NUMBER_ALT` removed. Already deployed:
+  `verify-payment` v69, `paystack-webhook` v56, `order-status-notifications`
+  v44, `ai-error-triage` v19. `.env.example` keeps `ADMIN_PHONE_NUMBER_ALT`
+  comment removed (Edge Function secret).
+- Site agent (`site-agent/`, GitHub Actions): reverted to `origin/main`,
+  keeping `ALTERNATE_ADMIN_PHONE` secret as the second admin recipient.
+- `npm run build` passes. `npx vitest run` 382/382 pass (23 files).
+- No phone numbers logged or printed.

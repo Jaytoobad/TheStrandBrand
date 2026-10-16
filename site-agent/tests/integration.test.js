@@ -28,6 +28,7 @@ describe('SiteReliabilityAgent - Integration', () => {
     sms: {
       provider: 'dry-run',
       adminPhone: '+233541988028',
+      alternateAdminPhone: '+233541988029',
       dailySmsCap: 100,
       maxRecipientsPerIncident: 50,
       customerSmsDelayMinutes: 5,
