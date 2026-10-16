@@ -45,7 +45,6 @@ describe('Notifier.getAffectedCustomers', () => {
   const config = {
     sms: {
       adminPhone: '+233541988028',
-      alternateAdminPhone: '+233541988029',
       dailySmsCap: 100,
       maxRecipientsPerIncident: 5,
       customerSmsDelayMinutes: 5,
@@ -197,7 +196,6 @@ describe('Notifier customer SMS kill switch', () => {
   const baseConfig = {
     sms: {
       adminPhone: '+233541988028',
-      alternateAdminPhone: '+233541988029',
       dailySmsCap: 100,
       maxRecipientsPerIncident: 5,
       customerSmsDelayMinutes: 5,
@@ -270,7 +268,7 @@ describe('Notifier customer SMS kill switch', () => {
     notifier = new Notifier({ config: baseConfig, smsAdapter, stateManager });
     const incident = stateManager.createIncident({ id: 'inc-admin', trigger: 'home' });
     const results = await notifier.sendAdminAlert(incident, 'detected');
-    expect(results.length).toBe(2);
+    expect(results.length).toBe(1);
     expect(results.every(r => r.success)).toBe(true);
   });
 });

@@ -6,7 +6,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const mockEnv = {
   PUBLIC_SITE_URL: 'https://thestrandbrand.com',
   ADMIN_PHONE_NUMBER: '0241234567',
-  ADMIN_PHONE_NUMBER_ALT: '0247654321',
 };
 
 function getEnv(key: string): string | undefined {

@@ -245,8 +245,8 @@ async function sendAdminSms(
     return;
   }
 
-  // Send to both the primary admin number and the alternate number.
-  const rawPhones = (Deno.env.get('ADMIN_PHONE_NUMBER') || '') + ',' + (Deno.env.get('ADMIN_PHONE_NUMBER_ALT') || '');
+  // Send to the configured admin number.
+  const rawPhones = Deno.env.get('ADMIN_PHONE_NUMBER') || '';
   const recipients = rawPhones.split(',').map((p) => p.trim()).filter(Boolean);
 
   const tos = recipients.map(toE164Ghana).filter((p): p is string => p !== null);

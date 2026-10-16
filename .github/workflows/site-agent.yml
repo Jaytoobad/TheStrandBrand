@@ -67,7 +67,6 @@ jobs:
           SASUSYNC_API_KEY: ${{ secrets.SASUSYNC_API_KEY }}
           SASUSYNC_SENDER_ID: ${{ vars.SASUSYNC_SENDER_ID }}
           ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
-          ALTERNATE_ADMIN_PHONE: ${{ secrets.ALTERNATE_ADMIN_PHONE }}
           # Customer outage SMS kill switch — must be var, not secret (non-secret flag).
           CUSTOMER_SMS_ENABLED: ${{ vars.CUSTOMER_SMS_ENABLED }}
           CUSTOMER_SMS_DELAY_MINUTES: ${{ vars.CUSTOMER_SMS_DELAY_MINUTES }}

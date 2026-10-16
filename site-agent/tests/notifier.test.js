@@ -15,7 +15,6 @@ describe('Notifier', () => {
     sms: {
       provider: 'dry-run',
       adminPhone: '+233541988028',
-      alternateAdminPhone: '+233541988029',
       dailySmsCap: 100,
       maxRecipientsPerIncident: 50,
       customerSmsDelayMinutes: 5,
@@ -50,7 +49,7 @@ describe('Notifier', () => {
   });
 
   describe('sendAdminAlert', () => {
-    it('sends to both admin phones by default', async () => {
+    it('sends to the configured admin phone', async () => {
       const incident = stateManager.createIncident({
         id: 'inc-test-123',
         trigger: 'home',
@@ -59,19 +58,19 @@ describe('Notifier', () => {
 
       const results = await notifier.sendAdminAlert(incident, 'detected', { url: 'https://example.com' });
 
-      expect(results.length).toBe(2);
+      expect(results.length).toBe(1);
       expect(results[0].success).toBe(true);
-      expect(results[1].success).toBe(true);
+      expect(results[0].phoneType).toBe('primary');
     });
 
-    it('skips empty phone numbers', async () => {
-      const configNoAlt = { ...config, sms: { ...config.sms, alternateAdminPhone: '' } };
-      notifier = new Notifier({ config: configNoAlt, smsAdapter, stateManager });
+    it('skips when no admin phone configured', async () => {
+      const configNoPhone = { ...config, sms: { ...config.sms, adminPhone: '' } };
+      notifier = new Notifier({ config: configNoPhone, smsAdapter, stateManager });
 
       const incident = stateManager.createIncident({ id: 'inc-test-123', trigger: 'home' });
       const results = await notifier.sendAdminAlert(incident, 'detected');
 
-      expect(results.length).toBe(1);
+      expect(results.length).toBe(0);
     });
 
     it('deduplicates - does not resend same alert type to same phone', async () => {
@@ -97,7 +96,7 @@ describe('Notifier', () => {
       const incident = stateManager.createIncident({ id: 'inc-test-123', trigger: 'home' });
       await notifier.sendAdminAlert(incident, 'detected');
 
-      expect(stateManager.getDailyCounter('smsCount')).toBe(2); // 2 phones
+      expect(stateManager.getDailyCounter('smsCount')).toBe(1); // 1 phone
     });
 
     it('builds correct message for each type', async () => {

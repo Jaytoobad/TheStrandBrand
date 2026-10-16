@@ -226,7 +226,7 @@ export function createSmsAdapter(config) {
       senderId: config.sms.senderId,
       baseUrl: config.sms.baseUrl,
       lowBalanceThreshold: config.sms.lowBalanceThreshold,
-      adminPhones: [config.sms.adminPhone, config.sms.alternateAdminPhone].filter(Boolean),
+      adminPhones: [config.sms.adminPhone].filter(Boolean),
       emailAlertFn: config.sms.emailAlertFn,
       debug: config.sms.debug === true,
     });

@@ -120,7 +120,7 @@ describe('StateManager', () => {
     stateManager.createIncident({ id: 'inc-test-123' });
     stateManager.markAdminSmsSent('inc-test-123', 'primary-detected');
     expect(stateManager.wasAdminSmsSent('inc-test-123', 'primary-detected')).toBe(true);
-    expect(stateManager.wasAdminSmsSent('inc-test-123', 'alternate-detected')).toBe(false);
+    expect(stateManager.wasAdminSmsSent('inc-test-123', 'primary-confirmed')).toBe(false);
   });
 
   it('markCustomerSmsSent tracks customer SMS with hash', () => {
