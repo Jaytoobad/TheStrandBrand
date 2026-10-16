@@ -468,3 +468,7 @@
 - `npm run build` passes; `npx vitest run` 382/382 pass (23 files).
 - No Supabase Edge Function code changed — no `supabase functions deploy`
   needed. Committed to main, pushed; Vercel Ready (live site returns 200).
+## Phase 13 – General review (16 Oct 2026)
+- Build OK, 384 tests pass, npm audit: 0 vulnerabilities. DB data checks clean (no orphans, negative stock, bad prices, unpaid/paid mismatches).
+- Fixed: site agent never loaded saved state from the gateway (initGateway discarded results), so every state save hit a version conflict (11 logged 400s/day on site_agent_upsert_kv; state stuck at version 1 since 11 Oct). Now loads values + versions, and refreshes versions before the conflict retry. Test: site-agent/tests/state-gateway.test.js. No Edge Function change.
+- Open (owner): Instagram handle in src/config/siteConfig.js is a TODO placeholder; confirm real handle.

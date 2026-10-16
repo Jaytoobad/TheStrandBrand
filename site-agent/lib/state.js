@@ -137,18 +137,23 @@ export class StateManager {
 
   async initGateway() {
     try {
-      const [kvRes, incRes] = await Promise.all([
-        this.gateway.kvGet('failureCounts'),
-        this.gateway.kvGet('dailyCounters'),
-        this.gateway.kvGet('rollbacks'),
-        this.gateway.kvGet('lastCleanup'),
+      const [kvResults, incRes] = await Promise.all([
+        Promise.all(KV_KEYS.map((key) => this.gateway.kvGet(key))),
         this.gateway.incidentList(),
       ]);
-      // kvGet returns { value, version } for each key
-      // incidentList returns { incidents: [...] }
-      // Note: we call kvGet for each key individually since the gateway
-      // doesn't have a batch KV endpoint. For simplicity we could add one
-      // but the current approach works.
+      KV_KEYS.forEach((key, i) => {
+        const row = kvResults[i];
+        this.remoteVersions.set(`kv:${key}`, row?.version || 0);
+        if (row?.value && typeof row.value === 'object') {
+          this.state[key] = row.value;
+        }
+      });
+      for (const row of incRes?.incidents || []) {
+        this.remoteVersions.set(`inc:${row.id}`, row.version);
+        if (row.data && typeof row.data === 'object') {
+          this.state.incidents[row.id] = row.data;
+        }
+      }
     } catch (e) {
       console.error('Failed to load agent state via gateway:', e.message);
     }
@@ -160,8 +165,20 @@ export class StateManager {
   // before writing again.
   async refreshVersions() {
     if (this.gateway.enabled) {
-      // With the gateway, versions are returned on each write.
-      // No separate refresh needed.
+      try {
+        const [kvResults, incRes] = await Promise.all([
+          Promise.all(KV_KEYS.map((key) => this.gateway.kvGet(key))),
+          this.gateway.incidentList(),
+        ]);
+        KV_KEYS.forEach((key, i) => {
+          this.remoteVersions.set(`kv:${key}`, kvResults[i]?.version || 0);
+        });
+        for (const row of incRes?.incidents || []) {
+          this.remoteVersions.set(`inc:${row.id}`, row.version);
+        }
+      } catch (e) {
+        console.error('Failed to refresh agent versions via gateway:', e.message);
+      }
       return;
     }
     if (!this.supabase) return;
@@ -218,7 +235,8 @@ export class StateManager {
     } catch (e) {
       const conflict = e.status === 409 || String(e?.code || '').includes('agent_state_conflict');
       if (conflict) {
-        console.warn('Agent state conflict: retrying once');
+        console.warn('Agent state conflict: reloading versions and retrying once');
+        await this.refreshVersions();
         try {
           await this.writeGatewayState();
           this.dirty = false;
