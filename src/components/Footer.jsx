@@ -70,17 +70,21 @@ function FooterReviews() {
     return () => { active = false; };
   }, []);
 
+  // Coerce null/undefined to []: fetchApprovedReviewsPage returns null when
+  // there are no approved reviews, and `.length` below threw on the homepage.
+  const safeReviews = reviews || [];
+
   return (
     <section className="footer-reviews" aria-labelledby="footer-reviews-title">
       <div className="container">
         <h4 id="footer-reviews-title" className="footer-reviews-title">What customers say</h4>
-        {reviews.length === 0 ? (
+        {safeReviews.length === 0 ? (
           <p className="footer-reviews-empty">
             Delivered orders can be reviewed by their customers. <Link to="/reviews#write">Be the first to review a product</Link>.
           </p>
         ) : (
           <ul className="footer-reviews-list">
-            {reviews.map((review) => (
+            {safeReviews.map((review) => (
               <li key={review.id} className="footer-review">
                 <span className="footer-review-stars" aria-hidden="true">
                   {'★'.repeat(review.rating)}{'☆'.repeat(5 - review.rating)}

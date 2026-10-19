@@ -12,7 +12,11 @@ export async function fetchCategories() {
     .eq('is_active', true)
     .order('sort_order');
   if (error) throw error;
-  return data;
+  // Coerce null to []: a fresh/empty categories table returns null, and every
+  // caller (the Home category carousel, the product form, the shop filter)
+  // indexes `.length` on the result. Returning null made the whole homepage
+  // throw "Cannot read properties of null (reading 'length')".
+  return data || [];
 }
 
 export async function fetchProducts({ categorySlug, isNewArrival, isFeatured, search, sort } = {}) {
@@ -51,13 +55,15 @@ export async function fetchProducts({ categorySlug, isNewArrival, isFeatured, se
 
   const { data, error } = await query;
   if (error) throw error;
-// Sort by the price customers actually pay, so sale items and length-priced
-// products land in the right place.
-if (sort === 'price_asc' || sort === 'price_desc') {
+  const rows = data || [];
+  // Sort by the price customers actually pay, so sale items and length-priced
+  // products land in the right place. `rows` is never null here, so the spread
+  // below cannot throw "Cannot read properties of null".
+  if (sort === 'price_asc' || sort === 'price_desc') {
     const direction = sort === 'price_asc' ? 1 : -1;
-    return [...data].sort((a, b) => (displayPrice(a) - displayPrice(b)) * direction);
+    return [...rows].sort((a, b) => (displayPrice(a) - displayPrice(b)) * direction);
   }
-  return data;
+  return rows;
 }
 
 // Current prices for the products in a cart, so the cart never shows an old

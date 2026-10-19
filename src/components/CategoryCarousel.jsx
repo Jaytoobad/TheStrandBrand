@@ -9,7 +9,11 @@ const PLACEHOLDER = '/assets/placeholder-category.jpg';
 // obvious there's more to swipe); larger screens show three or four with arrow
 // buttons. A thin gold bar shows how far along the row you are.
 export default function CategoryCarousel({ categories, loading }) {
-  const items = loading ? Array.from({ length: 4 }) : categories;
+  // Coerce null/undefined to []: the Home page passes the result of
+  // fetchCategories(), which is null when the categories table is empty, and
+  // `.length` below threw "Cannot read properties of null" on the homepage.
+  const safeCategories = categories || [];
+  const items = loading ? Array.from({ length: 4 }) : safeCategories;
   const { ref, canPrev, canNext, progress, visible, scrollByPage } = useScrollRail(items.length);
   const scrollable = canPrev || canNext;
 
@@ -18,7 +22,7 @@ export default function CategoryCarousel({ categories, loading }) {
     if (e.key === 'ArrowLeft') { e.preventDefault(); scrollByPage(-1); }
   }
 
-  if (!loading && categories.length === 0) return null;
+  if (!loading && safeCategories.length === 0) return null;
 
   return (
     <div className="category-carousel">
@@ -33,12 +37,12 @@ export default function CategoryCarousel({ categories, loading }) {
       >
         {loading
           ? items.map((_, i) => <div key={i} className="skeleton category-skeleton" aria-hidden="true" />)
-          : categories.map((c, i) => (
+          : safeCategories.map((c, i) => (
             <Link
               key={c.id}
               to={`/shop?category=${c.slug}`}
               className="category-tile"
-              aria-label={`${formatCategoryName(c.name)}, category ${i + 1} of ${categories.length}`}
+              aria-label={`${formatCategoryName(c.name)}, category ${i + 1} of ${safeCategories.length}`}
             >
               <img
                 src={thumbUrl(c.image_url) || PLACEHOLDER}

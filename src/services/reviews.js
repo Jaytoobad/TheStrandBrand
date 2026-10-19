@@ -21,7 +21,9 @@ export async function fetchReviewedProductIds(orderId, userId) {
     .eq('order_id', orderId)
     .eq('user_id', userId);
   if (error) throw error;
-  return data.map((review) => review.product_id);
+  // Coerce null to []: an account with no reviews yet gets null, and every
+  // caller indexes the result with .includes() / .length.
+  return (data || []).map((review) => review.product_id);
 }
 
 // Public list of approved reviews, newest first. RLS means an anonymous visitor
@@ -37,7 +39,10 @@ export async function fetchApprovedReviewsPage(limit = 200) {
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) throw error;
-  return data;
+  // Coerce null to []: a shop with no approved reviews returns null, and both
+  // the public Reviews page and the footer widget index the result with
+  // `.length` / `.map` — null made the whole homepage throw.
+  return data || [];
 }
 
 // Products this customer has already paid for and received (the only ones
