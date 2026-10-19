@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchAllOrders, deleteUnpaidOrders, isOrderHiddenByStatus } from '../../services/admin';
-import { formatMoney, formatOrderStatus } from '../../config/siteConfig'; // formatOrderStatus: filter labels
+import { fetchAllOrders, previewExpiredFailedOrders, clearExpiredFailedOrders } from '../../services/admin';
+import { formatMoney, formatOrderStatus } from '../../config/siteConfig';
 import PageLoader from '../../components/PageLoader';
 import StatusPill from '../components/StatusPill';
 import LoadError from '../components/LoadError';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { useToast } from '../../context/ToastContext';
+import { notifyOrdersCleared } from '../orderEvents';
 
-// A status filter value that means "show the cancelled/expired orders the
-// default view hides" — the ones older than 24 hours. Nothing is deleted.
 const STATUS_HIDDEN = '__hidden__';
 const STATUSES = ['pending_payment', 'paid', 'processing', 'packaged', 'delivered', 'cancelled', 'expired', 'refunded'];
 
@@ -18,39 +19,51 @@ export default function AdminOrders() {
   const [paymentStatus, setPaymentStatus] = useState('');
   const [search, setSearch] = useState('');
   const [loadError, setLoadError] = useState(false);
-
-  async function handleDeleteUnpaid() {
-    if (!window.confirm('Delete ALL orders where payment is not "paid"? This cannot be undone.')) return;
-    setLoading(true);
-    try {
-      await deleteUnpaidOrders();
-      await load();
-    } catch (err) {
-      console.error(err);
-      alert('Failed to delete unpaid orders.');
-    } finally {
-      setLoading(false);
-    }
-  }
+  const [clearing, setClearing] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const { showToast } = useToast();
 
   function load() {
     setLoading(true);
     setLoadError(false);
-    // The "Cancelled / expired (older)" option asks the server for the hidden
-    // rows (includeHidden) and then keeps only the ones that are actually old
-    // enough to be hidden — a status filter on 'cancelled'/'expired' alone
-    // would also return the last 24 hours, which the default view shows.
     const includeHidden = status === STATUS_HIDDEN;
     const statusQuery = includeHidden ? '' : status;
     fetchAllOrders({ status: statusQuery || undefined, paymentStatus: paymentStatus || undefined, search: search || undefined, includeHidden })
-      .then((rows) => setOrders(includeHidden ? rows.filter(isOrderHiddenByStatus) : rows))
-      // An empty list is what a failed request used to produce, so the owner was
-      // told they had no orders rather than that the request failed.
+      .then((rows) => setOrders(includeHidden ? rows.filter((o) => o.status === 'cancelled' || o.status === 'expired') : rows))
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
   }
 
   useEffect(load, [status, paymentStatus]);
+
+  async function loadPreview() {
+    setClearing(true);
+    try {
+      const p = await previewExpiredFailedOrders();
+      setPreview(p);
+      setConfirmOpen(true);
+    } catch (err) {
+      showToast(err?.message || 'Could not load the preview.', 'error');
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  async function confirmClear() {
+    setConfirmOpen(false);
+    setClearing(true);
+    try {
+      const result = await clearExpiredFailedOrders();
+      showToast(`Cleared ${result.orders_cleared} order(s).`, 'success');
+      notifyOrdersCleared();
+      load();
+    } catch (err) {
+      showToast(err?.message || 'Could not clear expired and failed orders.', 'error');
+    } finally {
+      setClearing(false);
+    }
+  }
 
   return (
     <div>
@@ -72,8 +85,8 @@ export default function AdminOrders() {
           <option value="refunded">Refunded</option>
         </select>
         <button className="btn btn-sm btn-outline" onClick={load}>Search</button>
-        <button className="btn btn-sm btn-danger" onClick={handleDeleteUnpaid} disabled={loading}>
-          Remove Unpaid Orders
+        <button className="btn btn-sm btn-danger" onClick={loadPreview} disabled={clearing}>
+          Clear Expired &amp; Failed Orders
         </button>
       </div>
 
@@ -98,6 +111,30 @@ export default function AdminOrders() {
           {orders.length === 0 && <p className="empty-state">No orders match your filters.</p>}
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Clear expired &amp; failed orders"
+        message={preview ? buildConfirmMessage(preview) : 'Loading…'}
+        confirmLabel="Yes, clear them"
+        cancelLabel="Cancel"
+        onConfirm={confirmClear}
+        onCancel={() => { setConfirmOpen(false); setPreview(null); }}
+      />
     </div>
   );
+}
+
+function buildConfirmMessage(p) {
+  if (p.total_count === 0) return 'Nothing to clear — no expired or failed orders match the allow-list.';
+  const oldest = p.oldest_created_at ? new Date(p.oldest_created_at).toLocaleDateString() : 'unknown';
+  const newest = p.newest_created_at ? new Date(p.newest_created_at).toLocaleDateString() : 'unknown';
+  return [
+    `This will permanently delete ${p.total_count} order(s) and cannot be undone.`,
+    `Expired (status "expired"): ${p.expired_count}.`,
+    `Failed (status "pending_payment" with payment "failed"): ${p.failed_count}.`,
+    `Note: these two groups overlap — an expired order also has payment "failed", so the total is not the sum of the two.`,
+    `Oldest order: ${oldest}. Newest: ${newest}.`,
+    `Paid, processing, shipped, delivered, cancelled and refunded orders are never touched.`,
+  ].join('\n');
 }

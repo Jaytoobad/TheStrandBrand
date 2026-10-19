@@ -4,17 +4,26 @@ import { fetchDashboardStats, fetchRecentOrders } from '../../services/admin';
 import { formatMoney } from '../../config/siteConfig';
 import PageLoader from '../../components/PageLoader';
 import StatusPill from '../components/StatusPill';
+import { subscribe } from '../orderEvents';
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  function refresh() {
     Promise.all([fetchDashboardStats(), fetchRecentOrders()])
       .then(([s, o]) => { setStats(s); setOrders(o); })
       .catch(() => setStats(null))
       .finally(() => setLoading(false));
+  }
+
+  useEffect(() => {
+    refresh();
+    // The Orders page can clear expired/failed orders, which changes the order
+    // counts and recent-orders list here. The subscriber set survives route
+    // changes, so navigating back to this page fires the refresh automatically.
+    return subscribe(refresh);
   }, []);
 
   if (loading) return <PageLoader />;

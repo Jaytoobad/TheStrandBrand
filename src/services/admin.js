@@ -450,6 +450,40 @@ export async function deleteUnpaidOrders() {
   await logActivity('delete_unpaid_orders', {});
 }
 
+// --- Manual order cleanup (replaces the automatic hourly cron) ---
+// Both calls go through SECURITY DEFINER Postgres functions
+// (migrations/0030_admin_clear_expired_failed.sql) that re-check the caller is an
+// an admin and re-check the allow-listed statuses themselves. The browser never
+// issues a raw DELETE, so a non-admin cannot clear orders even if they reach this
+// code, and the statuses can never be faked from the UI.
+//
+// What counts:
+//   expired — status 'expired' (checkout started, never paid, released by the
+//             old cron) or status 'pending_payment' with payment_status 'failed'.
+//   failed  — status 'pending_payment' with payment_status 'failed' (Paystack gave
+//             a final answer: failed/abandoned). The two groups overlap, which is
+//             why the preview reports them separately.
+// Never cleared: paid, processing, packaged, dispatched, in_transit, delivered,
+//   cancelled, refunded — and any order whose payment_status is 'paid' or
+//   'refunded', whatever its status. The allow-list in the function is the source
+//   of truth, not a deny-list.
+
+// Read-only preview for the "are you sure" step. Returns counts split by type
+// plus the oldest and newest created_at, or nulls when there is nothing to clear.
+export async function previewExpiredFailedOrders() {
+  const { data, error } = await supabase.rpc('admin_preview_expired_failed_orders');
+  if (error) throw error;
+  return data?.[0] || { expired_count: 0, failed_count: 0, total_count: 0, oldest_created_at: null, newest_created_at: null };
+}
+
+// Performs the clear in a single transaction, in FK dependency order, and writes
+// an audit row. Returns { orders_cleared, order_numbers }.
+export async function clearExpiredFailedOrders() {
+  const { data, error } = await supabase.rpc('admin_clear_expired_failed_orders');
+  if (error) throw error;
+  return data?.[0] || { orders_cleared: 0, order_numbers: [] };
+}
+
 // --- Customers ---
 export async function fetchAllCustomers() {
   // Get all customer-role profiles

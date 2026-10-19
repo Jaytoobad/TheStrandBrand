@@ -485,3 +485,36 @@
   keeping `ALTERNATE_ADMIN_PHONE` secret as the second admin recipient.
 - `npm run build` passes. `npx vitest run` 382/382 pass (23 files).
 - No phone numbers logged or printed.
+## Phase 15: Manual order cleanup + confirmation SMS — DONE
+- Replaced the automatic hourly `expire-abandoned-orders` pg_cron job with a
+  manual "Clear Expired & Failed Orders" button on the admin Orders page.
+- Migration `0029_remove_order_cleanup.sql`: `cron.unschedule('expire-abandoned-orders')`
+  and `drop function if exists public.expire_abandoned_orders(interval)`. The
+  `prune-expired` pg_cron job (calls `prune_rate_limit_counters()`) was left in
+  place — unrelated to orders. Applied to production via `supabase db query
+  --linked --file`.
+- Migration `0030_admin_clear_expired_failed.sql`: two admin-only SECURITY DEFINER
+  functions (`set search_path = ''`, `revoke all from anon, authenticated`, grant
+  `authenticated` + `service_role`), both re-check `public.is_admin()` and raise
+  `42501` otherwise. `admin_preview_expired_failed_orders()` (read-only preview:
+  expired/failed/total counts + oldest + newest created_at) and
+  `admin_clear_expired_failed_orders()` (single transaction, FK order, writes an
+  `admin_audit_log` row with count + order numbers). Allow-list:
+  `status IN ('expired','pending_payment') AND payment_status = 'failed'`.
+  Applied to production; smoke-tested as a real admin (3 expired orders found).
+- Removed `src/services/purge.js` (dead module; raw client-side deletes that would
+  fail under RLS anyway). Removed the old "Remove Unpaid Orders" button + call.
+- New `src/admin/orderEvents.js` pub/sub so the Dashboard refreshes its counts and
+  recent-orders list after a clear without a page reload.
+- Admin Orders page: button (`btn-danger`, non-primary) → preview → `ConfirmDialog`
+  with exact counts/oldest-newest → toast on success/failure; double-click guard;
+  "Nothing to clear" path does nothing.
+- Customer order-confirmation SMS (`_shared/order-notifications.ts`) updated to the
+  owner-approved template (full name, `Order Number: #TSB-…`, `Total: GH₵…`,
+  `Delivery Address: …`, 7–10 days processing / 2–3 days delivery, track link,
+  `Thank you for choosing TheStrandBrand!`). Test copy + 10 assertions updated.
+- `npm run build` passes. `npx vitest run` 384/384 pass (24 files).
+- Docs: `README.md` migration list + 0009 reworded; `docs/AUDIT-2026-10.md`
+  appendix added.
+- NEEDS OWNER: none. Migrations applied; no secret/login/payment/production-data
+  change.

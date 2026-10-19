@@ -472,9 +472,11 @@ and deployment requirements are listed below.
 - `0006_harden_function_search_paths.sql` (secure privileged function search paths)
 - `0007_delivery_rates.sql` (delivery fees for Ghana regions)
 - `0008_rate_limiting.sql` (shared rate-limit counters for public endpoints)
-- `0009_expire_abandoned_orders.sql` (`expired` status plus scheduled cleanup jobs)
+- `0009_expire_abandoned_orders.sql` (the `expired` order status; the automatic hourly cron that used to set it was removed in `0029_remove_order_cleanup.sql`, so `expired` is now only ever set manually by an admin)
 - `0010_admin_role_protection.sql` (stop customers self-promoting to admin)
 - `0011_admin_access_control.sql` (admin access list, audit trail, sign-in throttling)
+- `0029_remove_order_cleanup.sql` (removes the automatic hourly `expire-abandoned-orders` cron job and the `expire_abandoned_orders()` function it ran; cleanup is now manual)
+- `0030_admin_clear_expired_failed.sql` (two admin-only, SECURITY DEFINER functions — `admin_preview_expired_failed_orders()` for the preview and `admin_clear_expired_failed_orders()` for the actual clear — plus an audit trail entry)
 
 ### Edge Functions Created
 - `initialize-payment`, `verify-payment`, `paystack-webhook`

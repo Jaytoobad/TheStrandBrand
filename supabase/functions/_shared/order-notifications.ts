@@ -212,17 +212,20 @@ async function sendCustomerOrderConfirmationSms(order) {
     return;
   }
 
-  const firstName = order.customer_name?.split(' ')[0] || 'there';
+  const name = order.customer_name || 'there';
   const displayOrderNumber = order.order_number.startsWith('TSB-') ? order.order_number : 'TSB-' + order.order_number;
   const trackLink = trackUrl(order);
   const totalFormatted = Number(order.total).toFixed(2);
 
   const message =
-    'Hi ' + firstName + '\u{1F90E}\n' +
-    'Thank you for your order #' + displayOrderNumber + '! We have received your payment of GH\u20b5' + totalFormatted + '.\n' +
-    'We will message you again when your order is packaged and ready for delivery.\n\n' +
-    'Track your order here: ' + trackLink + '\n\n' +
-    'Thank you for choosing The Strand Brand!\u{1F90E}';
+    'Hi ' + name + ',\n\n' +
+    'Your order with TheStrandBrand has been confirmed successfully!\u{1F389}\n\n' +
+    'Order Number: #' + displayOrderNumber + '\n' +
+    'Total: GH\u20b5' + totalFormatted + '\n' +
+    'Delivery Address: ' + deliveryLocation(order) + '\n\n' +
+    'Please allow 7\u201310 days for processing and 2\u20133 days for delivery. You will receive a follow-up SMS once your order is ready for delivery.\n\n' +
+    'Track your order: ' + trackLink + '\n\n' +
+    'Thank you for choosing TheStrandBrand!\u{1F496}';
 
   await sendSms(to, message);
 }

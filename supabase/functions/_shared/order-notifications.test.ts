@@ -59,23 +59,29 @@ function toE164Ghana(phone: string) {
 }
 
 // --- copy of sendCustomerOrderConfirmationSms (order-notifications.ts) ---
+// NOTE: the message format is the owner-approved confirmation SMS. Keep this
+// copy in step with the real function or the tests will pass against a
+// format that is no longer sent.
 async function sendCustomerOrderConfirmationSms(order: any) {
   const to = toE164Ghana(order.customer_phone);
   if (!to) {
     return { skipped: true, reason: 'invalid phone' };
   }
 
-  const firstName = order.customer_name?.split(' ')[0] || 'there';
+  const name = order.customer_name || 'there';
   const displayOrderNumber = order.order_number.startsWith('TSB-') ? order.order_number : 'TSB-' + order.order_number;
   const trackLink = trackUrl(order);
   const totalFormatted = Number(order.total).toFixed(2);
 
   const message =
-    'Hi ' + firstName + '\u{1F90E}\n' +
-    'Thank you for your order #' + displayOrderNumber + '! We have received your payment of GH\u20b5' + totalFormatted + '.\n' +
-    'We will message you again when your order is packaged and ready for delivery.\n\n' +
-    'Track your order here: ' + trackLink + '\n\n' +
-    'Thank you for choosing The Strand Brand!\u{1F90E}';
+    'Hi ' + name + ',\n\n' +
+    'Your order with TheStrandBrand has been confirmed successfully!\u{1F389}\n\n' +
+    'Order Number: #' + displayOrderNumber + '\n' +
+    'Total: GH\u20b5' + totalFormatted + '\n' +
+    'Delivery Address: ' + deliveryLocation(order) + '\n\n' +
+    'Please allow 7\u201310 days for processing and 2\u20133 days for delivery. You will receive a follow-up SMS once your order is ready for delivery.\n\n' +
+    'Track your order: ' + trackLink + '\n\n' +
+    'Thank you for choosing TheStrandBrand!\u{1F496}';
 
   return { to, message };
 }
@@ -231,61 +237,64 @@ describe('Order Notification SMS Formats', () => {
     });
   });
 
-  describe('Customer order confirmation SMS (payment confirmed)', () => {
-    it('uses exact required format with first name and TSB- prefix', async () => {
+describe('Customer order confirmation SMS (payment confirmed)', () => {
+    it('uses the owner-approved format with full customer name and TSB- prefix', async () => {
       const result = await sendCustomerOrderConfirmationSms(sampleOrder);
-      
+
       expect(result.skipped).toBeUndefined();
       expect(result.to).toBe('+233241234567');
-      expect(result.message).toContain('Hi Ama\u{1F90E}');
-      expect(result.message).toContain('Thank you for your order #TSB-20260919-001!');
-      expect(result.message).toContain('We have received your payment of GH\u20b51250.00.');
-      expect(result.message).toContain('We will message you again when your order is packaged and ready for delivery.');
-      expect(result.message).toContain('Track your order here: https://thestrandbrand.com/track-order?ref=TSB-20260919-001');
-      expect(result.message).toContain('Thank you for choosing The Strand Brand!\u{1F90E}');
+      expect(result.message).toContain('Hi Ama Serwaa,');
+      expect(result.message).toContain('Your order with TheStrandBrand has been confirmed successfully!');
+      expect(result.message).toContain('Order Number: #TSB-20260919-001');
+      expect(result.message).toContain('Total: GH\u20b51250.00');
+      expect(result.message).toContain('Delivery Address: Greater Accra, Accra, East Legon, GA-183-9297');
+      expect(result.message).toContain('Please allow 7\u201310 days for processing and 2\u20133 days for delivery.');
+      expect(result.message).toContain('You will receive a follow-up SMS once your order is ready for delivery.');
+      expect(result.message).toContain('Track your order: https://thestrandbrand.com/track-order?ref=TSB-20260919-001');
+      expect(result.message).toContain('Thank you for choosing TheStrandBrand!');
     });
 
     it('adds TSB- prefix when missing from order_number', async () => {
       const result = await sendCustomerOrderConfirmationSms(sampleOrderNoPrefix);
-      
+
       expect(result.to).toBe('+233241234567');
-      expect(result.message).toContain('Thank you for your order #TSB-20260919-001!');
+      expect(result.message).toContain('Order Number: #TSB-20260919-001');
       expect(result.message).not.toContain('TSB-TSB-');
     });
 
     it('falls back to "there" when customer_name is missing', async () => {
       const orderNoName = { ...sampleOrder, customer_name: '' };
       const result = await sendCustomerOrderConfirmationSms(orderNoName);
-      
-      expect(result.message).toContain('Hi there\u{1F90E}');
+
+      expect(result.message).toContain('Hi there,');
     });
 
     it('works identically for guest orders (user_id null)', async () => {
       const result = await sendCustomerOrderConfirmationSms(sampleOrderGuest);
-      
+
       expect(result.to).toBe('+233241234567');
-      expect(result.message).toContain('Hi Ama\u{1F90E}');
-      expect(result.message).toContain('Thank you for your order #TSB-20260919-001!');
+      expect(result.message).toContain('Hi Ama Serwaa,');
+      expect(result.message).toContain('Order Number: #TSB-20260919-001');
     });
 
     it('works identically for signed-in orders (user_id present)', async () => {
       const result = await sendCustomerOrderConfirmationSms(sampleOrderSignedIn);
-      
+
       expect(result.to).toBe('+233241234567');
-      expect(result.message).toContain('Hi Ama\u{1F90E}');
-      expect(result.message).toContain('Thank you for your order #TSB-20260919-001!');
+      expect(result.message).toContain('Hi Ama Serwaa,');
+      expect(result.message).toContain('Order Number: #TSB-20260919-001');
     });
 
     it('skips silently with invalid phone, no throw', async () => {
       const result = await sendCustomerOrderConfirmationSms(sampleOrderInvalidPhone);
-      
+
       expect(result.skipped).toBe(true);
       expect(result.reason).toBe('invalid phone');
     });
 
     it('skips silently with missing phone, no throw', async () => {
       const result = await sendCustomerOrderConfirmationSms(sampleOrderMissingPhone);
-      
+
       expect(result.skipped).toBe(true);
       expect(result.reason).toBe('invalid phone');
     });
@@ -293,8 +302,8 @@ describe('Order Notification SMS Formats', () => {
     it('formats total with 2 decimals', async () => {
       const orderWithCents = { ...sampleOrder, total: 1250.5 };
       const result = await sendCustomerOrderConfirmationSms(orderWithCents);
-      
-      expect(result.message).toContain('GH\u20b51250.50');
+
+      expect(result.message).toContain('Total: GH\u20b51250.50');
     });
 
     it('reports SMS length within sensible limit', async () => {
