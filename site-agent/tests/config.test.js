@@ -11,6 +11,9 @@ describe('site-agent config kill switches', () => {
   const savedProtected = process.env.AUTO_FIX_PROTECTED_AREAS;
   const savedCustomerSms = process.env.CUSTOMER_SMS_ENABLED;
   const savedAi = process.env.AI_ENABLED;
+  const savedSmsProvider = process.env.SMS_PROVIDER;
+  const savedSasusyncKey = process.env.SASUSYNC_API_KEY;
+  const savedSiteUrl = process.env.SITE_URL;
 
   afterEach(() => {
     const restore = (key, value) => {
@@ -22,6 +25,9 @@ describe('site-agent config kill switches', () => {
     restore('AUTO_FIX_PROTECTED_AREAS', savedProtected);
     restore('CUSTOMER_SMS_ENABLED', savedCustomerSms);
     restore('AI_ENABLED', savedAi);
+    restore('SMS_PROVIDER', savedSmsProvider);
+    restore('SASUSYNC_API_KEY', savedSasusyncKey);
+    restore('SITE_URL', savedSiteUrl);
     vi.resetModules();
   });
 
@@ -55,5 +61,83 @@ describe('site-agent config kill switches', () => {
     expect(CONFIG.autoFixProtectedAreas).toBe(false);
     expect(CONFIG.sms.customerSmsEnabled).toBe(false);
     expect(CONFIG.ai.enabled).toBe(false);
+  });
+});
+
+describe('site-agent SMS provider selection', () => {
+  const savedProvider = process.env.SMS_PROVIDER;
+  const savedKey = process.env.SASUSYNC_API_KEY;
+
+  afterEach(() => {
+    const restore = (key, value) => {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    };
+    restore('SMS_PROVIDER', savedProvider);
+    restore('SASUSYNC_API_KEY', savedKey);
+    vi.resetModules();
+  });
+
+  it('defaults to dry-run when SMS_PROVIDER is unset', async () => {
+    delete process.env.SMS_PROVIDER;
+    delete process.env.SASUSYNC_API_KEY;
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.sms.provider).toBe('dry-run');
+  });
+
+  it('honours SMS_PROVIDER=sasusync', async () => {
+    process.env.SMS_PROVIDER = 'sasusync';
+    delete process.env.SASUSYNC_API_KEY;
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.sms.provider).toBe('sasusync');
+  });
+
+  it('trims and lowercases SMS_PROVIDER', async () => {
+    process.env.SMS_PROVIDER = '  SASUSYNC  ';
+    delete process.env.SASUSYNC_API_KEY;
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.sms.provider).toBe('sasusync');
+  });
+
+  it('falls back to dry-run for an unknown provider value', async () => {
+    process.env.SMS_PROVIDER = 'twilio';
+    delete process.env.SASUSYNC_API_KEY;
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.sms.provider).toBe('twilio');
+  });
+});
+
+describe('site-agent PROTECTED_AREAS', () => {
+  it('includes checkout and cart (payments/orders)', async () => {
+    const { PROTECTED_AREAS, isProtectedArea } = await loadConfig();
+    expect(PROTECTED_AREAS).toContain('checkout');
+    expect(PROTECTED_AREAS).toContain('cart');
+    expect(PROTECTED_AREAS).toContain('order');
+    expect(PROTECTED_AREAS).toContain('payment');
+    expect(isProtectedArea('checkout page broken')).toBe(true);
+    expect(isProtectedArea('cart not loading')).toBe(true);
+    expect(isProtectedArea('homepage CSS issue')).toBe(false);
+  });
+});
+
+describe('site-agent SITE_URL has no default', () => {
+  const saved = process.env.SITE_URL;
+
+  afterEach(() => {
+    if (saved === undefined) delete process.env.SITE_URL;
+    else process.env.SITE_URL = saved;
+    vi.resetModules();
+  });
+
+  it('is empty string when SITE_URL is unset', async () => {
+    delete process.env.SITE_URL;
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.siteUrl).toBe('');
+  });
+
+  it('uses SITE_URL when set', async () => {
+    process.env.SITE_URL = 'https://example.com';
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.siteUrl).toBe('https://example.com');
   });
 });

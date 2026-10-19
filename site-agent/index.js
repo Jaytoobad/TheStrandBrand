@@ -41,14 +41,43 @@ export class SiteReliabilityAgent {
     return createClient(this.config.supabase.url, this.config.supabase.serviceRoleKey);
   }
 
+  // One summary line at startup showing the mode of every adapter, with no
+  // secret values, so each run's log makes clear what is live vs dry-run.
+  logAdapterSummary() {
+    const smsMode = this.smsAdapter.constructor.name === 'SasuSyncSmsAdapter' ? 'real (SasuSync)' : 'dry-run';
+    const emailMode = this.emailSender && !this.emailSender.dryRun ? 'real (Brevo)' : 'dry-run';
+    const aiMode = this.analyzer.aiEnabled ? 'real (Gemini)' : 'rule-based';
+    const vercel = this.config.vercel || {};
+    const vercelMode = vercel.token && vercel.projectId ? 'real (Vercel rollback)' : 'dry-run';
+    const git = this.config.git || {};
+    const gitMode = git.deployToken ? 'real (GitHub PR)' : 'dry-run';
+    const customerSmsMode = this.config.sms.customerSmsEnabled ? 'enabled' : 'disabled';
+    console.log(
+      `[agent] adapter modes — SMS: ${smsMode} | Email: ${emailMode} | AI: ${aiMode} | ` +
+      `Vercel rollback: ${vercelMode} | Git/PR: ${gitMode} | Customer SMS: ${customerSmsMode}`
+    );
+  }
+
   async runOnce() {
     if (!this.config.enabled) {
       console.log('Agent disabled (SITE_AGENT_ENABLED=false)');
       return { success: true, skipped: true, reason: 'disabled' };
     }
 
+    // SITE_URL is mandatory. No default: an unset URL means we do not know
+    // what to health-check, so we refuse to run rather than silently hitting
+    // a wrong host or sending alerts about nothing.
+    if (!this.config.siteUrl) {
+      const msg = 'FATAL: SITE_URL is not set. The agent cannot run health checks without a target URL. Set the SITE_URL repository variable (e.g. https://thestrandbrand.com) and re-run.';
+      console.error(msg);
+      return { success: false, skipped: true, reason: 'no-site-url', error: msg };
+    }
+
     // Load remote state (no-op with the local-file fallback).
     await this.state.initSupabase();
+
+    // Log adapter modes once per run, before anything is sent.
+    this.logAdapterSummary();
 
     console.log(`[${new Date().toISOString()}] Starting health check...`);
 

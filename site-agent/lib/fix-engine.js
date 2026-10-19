@@ -364,13 +364,65 @@ describe('Incident ${incident.id} regression', () => {
   }
 
   async gitCreateBranch(branch) {
+    this.assertSafeBranch(branch);
     execSync(`git checkout -b ${branch}`, { stdio: 'pipe' });
   }
 
+  // Push ONLY to branches named fix/incident-*. Never push to main (or any
+  // other branch): the agent must never land unreviewed code on the default
+  // branch. Authentication uses DEPLOY_TOKEN (never logged), and the
+  // workflow stays at contents: read — the token is the only credential
+  // the push needs.
   async gitCommitAndPush(branch, message) {
+    this.assertSafeBranch(branch);
+
+    const token = this.config.git.deployToken;
+    if (!token) {
+      throw new Error('DEPLOY_TOKEN is not configured; cannot push fix branch');
+    }
+
+    // Build an authenticated remote URL with the token embedded ONLY in
+    // the URL passed to git push. The token never appears in logs because
+    // execSync stdio is piped and we never print the command.
+    const repoUrl = this.config.git.repoUrl || '';
+    const authedUrl = this.embedTokenInUrl(repoUrl, token);
+    if (!authedUrl) {
+      throw new Error(`GIT_REPO_URL is not a recognised GitHub URL: "${repoUrl}"`);
+    }
+
     execSync(`git add -A`, { stdio: 'pipe' });
-    execSync(`git commit -m "${message}"`, { stdio: 'pipe' });
-    execSync(`git push origin ${branch}`, { stdio: 'pipe' });
+    execSync(`git commit -m ${JSON.stringify(message)}`, { stdio: 'pipe' });
+    execSync(`git push ${authedUrl} ${branch}`, { stdio: 'pipe' });
+  }
+
+  // A branch is safe to push iff it matches fix/incident-<id> and is not
+  // the main branch. Anything else (main, release/*, etc.) is refused.
+  assertSafeBranch(branch) {
+    const name = String(branch || '').trim();
+    if (!name) throw new Error('Refusing to push: branch name is empty');
+    if (name === this.config.git.mainBranch || name === 'main') {
+      throw new Error(`Refusing to push to protected branch "${name}": fixes go to fix/incident-* branches only`);
+    }
+    if (!/^fix\/incident-/.test(name)) {
+      throw new Error(`Refusing to push to non-fix branch "${name}": branch name must match fix/incident-*`);
+    }
+  }
+
+  // Embed the DEPLOY_TOKEN into an https remote URL. Returns null if the
+  // configured URL is not an https GitHub URL, so we never accidentally
+  // push to a wrong host with a token embedded.
+  embedTokenInUrl(url, token) {
+    if (!url) return null;
+    let m;
+    try {
+      m = new URL(url);
+    } catch {
+      return null;
+    }
+    if (m.protocol !== 'https:' || m.hostname !== 'github.com') return null;
+    m.username = token;
+    m.password = ''; // token is the username for https basic auth
+    return m.toString();
   }
 
   async gitCleanup(branch) {

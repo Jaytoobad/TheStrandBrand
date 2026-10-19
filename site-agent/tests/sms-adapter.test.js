@@ -215,4 +215,34 @@ describe('createSmsAdapter factory', () => {
     const adapter = createSmsAdapter(config);
     expect(adapter).toBeInstanceOf(DryRunSmsAdapter);
   });
+
+  it('returns DryRunSmsAdapter (with warning) when provider is sasusync but apiKey is missing', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const config = {
+      sms: {
+        provider: 'sasusync',
+        apiKey: '',
+        senderId: 'StrandBrand',
+      },
+    };
+
+    const adapter = createSmsAdapter(config);
+    expect(adapter).toBeInstanceOf(DryRunSmsAdapter);
+    expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining('SMS_PROVIDER=sasusync but SASUSYNC_API_KEY is not set'));
+    consoleWarn.mockRestore();
+  });
+
+  it('returns DryRunSmsAdapter (with info) for an unknown provider', async () => {
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const config = {
+      sms: {
+        provider: 'twilio',
+      },
+    };
+
+    const adapter = createSmsAdapter(config);
+    expect(adapter).toBeInstanceOf(DryRunSmsAdapter);
+    expect(consoleLog).toHaveBeenCalledWith(expect.stringContaining('SMS provider is "twilio"'));
+    consoleLog.mockRestore();
+  });
 });

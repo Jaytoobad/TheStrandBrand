@@ -2,6 +2,7 @@
 // AI-powered root cause analysis and fix planning.
 
 import { redactObject } from './redaction.js';
+import { PROTECTED_AREAS } from '../config.js';
 
 export class Analyzer {
   constructor({ config, stateManager }) {
@@ -122,12 +123,9 @@ export class Analyzer {
 
   isProtectedArea(evidence) {
     const text = JSON.stringify(evidence).toLowerCase();
-    const protectedKeywords = [
-      'payment', 'order', 'auth', 'authentication', 'secret', 'migration',
-      'database', 'schema', 'supabase', 'stripe', 'paystack', 'webhook',
-      'customer_data', 'pii', 'checkout', 'payment', 'billing',
-    ];
-    return protectedKeywords.some(k => text.includes(k));
+    // Single source of truth: PROTECTED_AREAS from config.js (which now
+    // includes checkout/cart). Anything matching is treated as protected.
+    return PROTECTED_AREAS.some(k => text.includes(k));
   }
 
   ruleBasedAnalysis(incident, evidence) {

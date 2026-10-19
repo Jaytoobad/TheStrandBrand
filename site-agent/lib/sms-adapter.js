@@ -220,7 +220,14 @@ export class DryRunSmsAdapter extends SmsAdapter {
 }
 
 export function createSmsAdapter(config) {
-  if (config.sms.provider === 'sasusync') {
+  const provider = (config.sms?.provider || 'dry-run').trim().toLowerCase();
+  const apiKey = config.sms?.apiKey || '';
+
+  // The real SasuSync adapter is only used when SMS_PROVIDER === 'sasusync'
+  // AND SASUSYNC_API_KEY is set. A missing key never crashes the agent: it
+  // falls back to the dry-run adapter and logs a warning so the owner can
+  // see that SMS is not live.
+  if (provider === 'sasusync' && apiKey) {
     return new SasuSyncSmsAdapter({
       apiKey: config.sms.apiKey,
       senderId: config.sms.senderId,
@@ -230,6 +237,12 @@ export function createSmsAdapter(config) {
       emailAlertFn: config.sms.emailAlertFn,
       debug: config.sms.debug === true,
     });
+  }
+
+  if (provider === 'sasusync') {
+    console.warn('[sms-adapter] SMS_PROVIDER=sasusync but SASUSYNC_API_KEY is not set; using dry-run adapter (no SMS will be sent)');
+  } else {
+    console.log(`[sms-adapter] SMS provider is "${provider}"; using dry-run adapter (no SMS will be sent)`);
   }
   return new DryRunSmsAdapter();
 }

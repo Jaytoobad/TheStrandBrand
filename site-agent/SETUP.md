@@ -37,7 +37,7 @@ owner turns it on. Merging any of it to `main` starts nothing.
 | `AUTO_FIX_PROTECTED_AREAS` | Auto-fix protected areas (never recommended) | `false` |
 | `INCIDENT_CONFIRMATION_THRESHOLD` | Consecutive failures before an incident | `3` |
 | `MAX_FIX_ATTEMPTS` | Fix attempts per incident before human | `3` |
-| `SITE_URL` | Site to health-check | `https://thestrandbrand.com` |
+| `SITE_URL` | Site to health-check | **none — must be set** |
 | `SMS_PROVIDER` | `sasusync` or `dry-run` | `dry-run` |
 | `SASUSYNC_SENDER_ID` | Approved sender ID (alphanumeric, ≤11 chars) | `StrandBrand` |
 | `CUSTOMER_SMS_DELAY_MINUTES` | Wait before customer "down" SMS | `5` |
@@ -115,6 +115,76 @@ and `0XXXXXXXXX` automatically and rejects anything else.
 - Redaction: names, emails, phones and API keys are
   redacted before anything is sent to Gemini. Tests prove
   the request body never contains raw PII.
+
+## SMS provider selection
+
+`SMS_PROVIDER` is honoured. Default is `dry-run`.
+
+| Value | Behaviour |
+| --- | --- |
+| `dry-run` (default) | SMS messages are logged only. Nothing is sent. |
+| `sasusync` | Uses the real SasuSync adapter **only if** `SASUSYNC_API_KEY` is set. If the key is missing, the agent falls back to the dry-run adapter and logs a warning — it never crashes. |
+
+So: to send real SMS, set `SMS_PROVIDER=sasusync` **and** provide the `SASUSYNC_API_KEY` secret. Either condition missing = dry-run.
+
+## Git pushes and the DEPLOY_TOKEN
+
+The agent pushes fix branches (`fix/incident-<id>`) using `DEPLOY_TOKEN`, embedded in the
+remote URL for that push only. The token is never logged (push commands run with
+`stdio: 'pipe'` and the URL is never printed).
+
+- Pushes go **only** to branches matching `fix/incident-*`. Any push to `main` or any
+  other branch is refused with an error.
+- The workflow itself stays at `contents: read` — the token is the only credential the
+  push needs, so the agent can create branches and PRs without write access to the repo.
+
+## Agent state persistence
+
+The agent keeps four kinds of state:
+
+- **Incident records** (per incident: status, analysis, fix attempts, SMS sent flags).
+- **Consecutive-failure counts** (per health check, used to confirm an incident).
+- **Daily counters** (`smsCount`, `aiCalls`, `aiCostUsd`, `incidentsCount`, keyed by
+  YYYY-MM-DD).
+- **Vercel rollback limiter** (`rollbacks` array, checked for the "max 1 per hour" rule).
+
+Where that state lives depends on what is configured:
+
+| Backend | When | Where state lives |
+| --- | --- | --- |
+| Local file (default) | `SITE_AGENT_GATEWAY_URL`/`SITE_AGENT_GATEWAY_TOKEN` unset | `./site-agent/state.json` on the runner's disk |
+| Supabase gateway (preferred) | `SITE_AGENT_GATEWAY_URL` + `SITE_AGENT_GATEWAY_TOKEN` set | `site_agent_kv` + `site_agent_incidents` rows in the gateway's Supabase project |
+| Legacy direct Supabase | `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` set (deprecated) | Same tables, via the service-role key |
+
+**On GitHub Actions the runner is ephemeral.** If you use the local-file backend, the
+following reset every run:
+
+- All incident records and failure counts.
+- The daily SMS cap counter, AI call counter and AI cost counter (they are keyed by date,
+  but the file is gone, so they start at 0).
+- The Vercel rollback limiter (the "max 1 per hour" rule effectively never triggers).
+
+That is not necessarily wrong — the caps are safety nets, and resetting them each run
+means a fresh start — but it does mean:
+
+- The daily SMS cap and AI cost cap cannot span runs.
+- The rollback limiter cannot prevent a second rollback in the same hour if the state
+  file is lost between runs.
+
+**Options to make state survive across runs:**
+
+1. **Actions cache** — cache `./site-agent/state.json` between runs (e.g.
+   `actions/cache@v4` with a key like `site-agent-state`). Restores the file from the
+   previous run when it exists. Cheap, no infra change, but the cache can be evicted.
+2. **Supabase gateway table** — set `SITE_AGENT_GATEWAY_URL` and `SITE_AGENT_GATEWAY_TOKEN`
+   and deploy the `site-agent-gateway` Edge Function. State then lives in Supabase and
+   survives runner recycling. This is the recommended option and also enables customer
+   outage SMS (the gateway exposes a narrow `recent_customer_phones` read).
+3. **Legacy direct Supabase** — set `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`.
+   Deprecated (the service-role key would live in CI secrets); prefer the gateway.
+
+Until one of these is set, the agent runs with local-file state and the caps/limiter
+reset every run.
 
 ## Run it locally (dry-run)
 

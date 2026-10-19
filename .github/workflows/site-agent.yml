@@ -60,9 +60,15 @@ jobs:
           # Incident tuning
           INCIDENT_CONFIRMATION_THRESHOLD: ${{ vars.INCIDENT_CONFIRMATION_THRESHOLD }}
           MAX_FIX_ATTEMPTS: ${{ vars.MAX_FIX_ATTEMPTS }}
+          # SITE_URL is mandatory — no default. If it is unset the agent
+          # logs an error and exits without running health checks or
+          # sending any alert.
           SITE_URL: ${{ vars.SITE_URL }}
 
-          # SMS (SasuSync). Unset key => dry-run adapter => nothing is sent.
+          # SMS provider selection. Default is 'dry-run'. The real SasuSync
+          # adapter is used only when SMS_PROVIDER === 'sasusync' AND
+          # SASUSYNC_API_KEY is set; a missing key falls back to dry-run
+          # and never crashes the agent.
           SMS_PROVIDER: ${{ vars.SMS_PROVIDER }}
           SASUSYNC_API_KEY: ${{ secrets.SASUSYNC_API_KEY }}
           SASUSYNC_SENDER_ID: ${{ vars.SASUSYNC_SENDER_ID }}
@@ -90,7 +96,11 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_ROLLBACK_WINDOW_MINUTES: ${{ vars.VERCEL_ROLLBACK_WINDOW_MINUTES }}
 
-          # Git (fix/incident-<id> branches + pull requests)
+          # Git (fix/incident-<id> branches + pull requests).
+          # DEPLOY_TOKEN authenticates pushes (embedded in the remote URL for
+          # that push only; never logged). Pushes are restricted to
+          # fix/incident-* branches — any push to main is refused. The
+          # workflow itself stays at contents: read.
           GIT_REPO_URL: ${{ vars.GIT_REPO_URL }}
           DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
 

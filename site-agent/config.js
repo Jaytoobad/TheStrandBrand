@@ -34,9 +34,13 @@ export const CONFIG = {
     maxFixAttempts: parseInt(process.env.MAX_FIX_ATTEMPTS || '3', 10),
   },
 
-  // SMS configuration
+  // SMS configuration.
+  // The provider is read from SMS_PROVIDER (default 'dry-run'). The real
+  // SasuSync adapter is only used when SMS_PROVIDER === 'sasusync' AND
+  // SASUSYNC_API_KEY is set. A missing key never crashes the agent: it
+  // silently falls back to the dry-run adapter and logs a warning.
   sms: {
-    provider: 'sasusync', // 'sasusync' | 'dry-run'
+    provider: (process.env.SMS_PROVIDER || 'dry-run').trim().toLowerCase(),
     apiKey: process.env.SASUSYNC_API_KEY || '',
     senderId: process.env.SASUSYNC_SENDER_ID || 'StrandBrand',
     baseUrl: 'https://sms.sasusync.com/api/v1',
@@ -81,13 +85,6 @@ export const CONFIG = {
     mainBranch: 'main',
     deployToken: process.env.DEPLOY_TOKEN || '',
     rollbackToken: process.env.ROLLBACK_TOKEN || '',
-  },
-
-  // Vercel configuration for rollback
-  vercel: {
-    token: process.env.VERCEL_TOKEN || '',
-    projectId: process.env.VERCEL_PROJECT_ID || '',
-    orgId: process.env.VERCEL_ORG_ID || '',
   },
 
   // AI configuration (root cause analysis). OFF by default:
@@ -136,8 +133,9 @@ export const CONFIG = {
     token: process.env.SITE_AGENT_GATEWAY_TOKEN || '',
   },
 
-  // Site URL for health checks
-  siteUrl: process.env.SITE_URL || 'https://thestrandbrand.com',
+  // Site URL for health checks. NO default: if SITE_URL is unset the agent
+  // logs a clear error and exits before running any health check or alert.
+  siteUrl: process.env.SITE_URL || '',
 
   // Paths
   paths: {
@@ -150,6 +148,8 @@ export const CONFIG = {
 export const PROTECTED_AREAS = [
   'payment',
   'order',
+  'checkout',
+  'cart',
   'auth',
   'authentication',
   'secret',

@@ -96,10 +96,15 @@ describe('FixEngine - PR-only AI code fixes', () => {
     expect(body.head).toBe('fix/incident-inc-pr-1');
     expect(body.base).toBe('main');
 
-    // Branch created, committed and pushed.
+    // Branch created, committed and pushed. The push authenticates via
+    // DEPLOY_TOKEN embedded in the remote URL (never logged) and is
+    // restricted to fix/incident-* branches.
     const gitCommands = execSync.mock.calls.map(c => String(c[0]));
     expect(gitCommands.some(c => c.includes('git checkout -b fix/incident-inc-pr-1'))).toBe(true);
-    expect(gitCommands.some(c => c.includes('git push origin fix/incident-inc-pr-1'))).toBe(true);
+    const pushCmd = gitCommands.find(c => c.startsWith('git push '));
+    expect(pushCmd).toBeDefined();
+    expect(pushCmd).toContain('test-deploy-token@github.com');
+    expect(pushCmd).toContain('fix/incident-inc-pr-1');
 
     // Structural guarantees: no deploy method exists any more,
     // and nothing contacted Vercel's deploy/promote endpoints.
