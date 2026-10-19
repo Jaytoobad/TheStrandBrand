@@ -9,14 +9,28 @@ import { createGatewayClientFromEnv } from './gateway-client.js';
 // Keys stored in the site_agent_kv table (one row each).
 const KV_KEYS = ['failureCounts', 'dailyCounters', 'rollbacks', 'lastCleanup'];
 
+// Consecutive failed gateway flushes before alerting the admin, and the minimum
+// silence between such alerts so we never spam. Override via env vars.
+const FLUSH_FAILURE_THRESHOLD = Number(process.env.AGENT_FLUSH_FAILURE_THRESHOLD || 3);
+const FLUSH_ALERT_COOLDOWN_MS = Number(process.env.AGENT_FLUSH_ALERT_COOLDOWN_MS || 24 * 60 * 60 * 1000);
+
 export class StateManager {
-  constructor({ stateFile, supabaseClient = null, gatewayClient = null }) {
+  constructor({ stateFile, supabaseClient = null, gatewayClient = null,
+    flushFailureThreshold = FLUSH_FAILURE_THRESHOLD,
+    flushAlertCooldownMs = FLUSH_ALERT_COOLDOWN_MS } = {}) {
     this.stateFile = stateFile;
     this.supabase = supabaseClient;
     this.gateway = gatewayClient ?? createGatewayClientFromEnv();
     this.remoteVersions = new Map(); // 'kv:<key>' | 'inc:<id>' -> version
     this.dirty = false;
+    this.flushFailureThreshold = flushFailureThreshold;
+    this.flushAlertCooldownMs = flushAlertCooldownMs;
+    this.flushFailureCount = 0;
+    this.lastFlushFailureAt = null;
+    this.lastFlushAlertAt = null;
+    this.lastFlushError = null;
     this.state = this.load();
+    this._loadFlushFailureState();
   }
 
   load() {
@@ -229,24 +243,98 @@ export class StateManager {
 
   async flushGateway() {
     if (!this.dirty) return;
-    try {
+    const attempt = async () => {
       await this.writeGatewayState();
       this.dirty = false;
+      this.recordFlushSuccess();
+    };
+    try {
+      await attempt();
+      return;
     } catch (e) {
       const conflict = e.status === 409 || String(e?.code || '').includes('agent_state_conflict');
-      if (conflict) {
-        console.warn('Agent state conflict: reloading versions and retrying once');
-        await this.refreshVersions();
-        try {
-          await this.writeGatewayState();
-          this.dirty = false;
-        } catch (e2) {
-          console.error('Agent state write failed after retry:', e2.message);
-        }
-      } else {
+      if (!conflict) {
         console.error('Failed to flush agent state via gateway:', e.message);
+        this.recordFlushFailure(e);
+        return;
+      }
+      // Conflict: reload remote versions and retry once.
+      console.warn('Agent state conflict: reloading versions and retrying once');
+      await this.refreshVersions();
+      try {
+        await attempt();
+        return;
+      } catch (e2) {
+        console.error('Agent state write failed after retry:', e2.message);
+        this.recordFlushFailure(e2);
       }
     }
+  }
+
+  _flushFailurePath() {
+    return `${this.stateFile}.flush-failures`;
+  }
+
+  _loadFlushFailureState() {
+    try {
+      const data = JSON.parse(fs.readFileSync(this._flushFailurePath(), 'utf-8'));
+      this.flushFailureCount = typeof data.count === 'number' ? data.count : 0;
+      this.lastFlushAlertAt = data.lastAlertAt || null;
+      this.lastFlushFailureAt = data.lastFailureAt || null;
+    } catch {
+      // No prior failure record yet; start fresh.
+    }
+  }
+
+  _saveFlushFailureState() {
+    try {
+      const dir = path.dirname(this._flushFailurePath());
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(this._flushFailurePath(), JSON.stringify({
+        count: this.flushFailureCount,
+        lastAlertAt: this.lastFlushAlertAt,
+        lastFailureAt: this.lastFlushFailureAt,
+      }, null, 2));
+    } catch (e) {
+      console.error('Failed to persist flush failure state:', e.message);
+    }
+  }
+
+  // Persisted across runs so a failure survives a new process (each Actions run
+  // is a fresh process and in-memory counters would otherwise reset).
+  recordFlushFailure(error) {
+    this.flushFailureCount += 1;
+    this.lastFlushFailureAt = new Date().toISOString();
+    this.lastFlushError = error ? String(error.message || error) : null;
+    this._saveFlushFailureState();
+  }
+
+  recordFlushSuccess() {
+    if (this.flushFailureCount === 0 && !this.lastFlushAlertAt) return;
+    this.flushFailureCount = 0;
+    this._saveFlushFailureState();
+  }
+
+  shouldFlushAlert() {
+    if (this.flushFailureCount < this.flushFailureThreshold) return false;
+    if (!this.lastFlushAlertAt) return true;
+    return Date.now() - new Date(this.lastFlushAlertAt).getTime() >= this.flushAlertCooldownMs;
+  }
+
+  markFlushAlertSent() {
+    this.lastFlushAlertAt = new Date().toISOString();
+    this._saveFlushFailureState();
+  }
+
+  getFlushFailureInfo() {
+    return {
+      consecutiveFailures: this.flushFailureCount,
+      threshold: this.flushFailureThreshold,
+      lastError: this.lastFlushError,
+      lastFailureAt: this.lastFlushFailureAt,
+      lastAlertAt: this.lastFlushAlertAt,
+      shouldAlert: this.shouldFlushAlert(),
+    };
   }
 
   async writeRemoteState() {

@@ -74,7 +74,30 @@ export class SiteReliabilityAgent {
     // 6. Persist state (Supabase when configured, local file otherwise)
     await this.state.flush();
 
+    // 7. Surface repeated state-flush failures to admins (rate-limited so it
+    //    never spams: once per threshold crossing, then only after cooldown).
+    if (this.state.shouldFlushAlert()) {
+      await this.alertFlushFailure();
+    }
+
     return { success: true, summary, newIncidents: newIncidents.length };
+  }
+
+  async alertFlushFailure() {
+    const info = this.state.getFlushFailureInfo();
+    const subject = `[Site Agent] State flush failing (${info.consecutiveFailures}x)`;
+    const body = `The site agent has failed to persist state to the gateway for ${info.consecutiveFailures} consecutive run(s).\nLast error: ${info.lastError || 'unknown'}\nLast failure: ${info.lastFailureAt || 'unknown'}\n\nIncident counters, daily SMS/AI caps, and rollback state may not be persisting between runs. Check SITE_AGENT_GATEWAY_URL/TOKEN and the site-agent-gateway Edge Function logs.\n`;
+    const recipients = this.config.email.adminEmails || [];
+    try {
+      if (recipients.length && this.emailSender) {
+        await this.emailSender.send({ to: recipients, subject, body });
+      } else {
+        console.error(`[agent] FLUSH ALERT (no admin email configured): ${subject}`);
+      }
+      this.state.markFlushAlertSent();
+    } catch (e) {
+      console.error('Failed to send flush-failure admin alert:', e.message);
+    }
   }
 
   async handleIncident(incident) {
