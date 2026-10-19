@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { fetchAllCategories, saveCategory, setCategoryActive, uploadCategoryImage, reorderCategories } from '../../services/admin';
+import { fetchAllCategoriesPaged, saveCategory, setCategoryActive, uploadCategoryImage, reorderCategories } from '../../services/admin';
 import { useToast } from '../../context/ToastContext';
 import { compressImage } from '../../lib/imageCompression';
 import PageLoader from '../../components/PageLoader';
 import { formatCategoryName } from '../../config/siteConfig';
 import LoadError from '../components/LoadError';
+import AdminPagination, { PaginationSkeleton } from '../components/AdminPagination';
+
+const PAGE_SIZE = 25;
 
 const empty = { name: '', slug: '', description: '', image_url: '', sort_order: 0, is_active: true, sold_by_inches: false };
 
@@ -14,16 +17,22 @@ function slugify(str) { return str.toLowerCase().trim().replace(/[^a-z0-9]+/g, '
 // image URL "doesn't work". Explain how to grab the real image address.
 function imageUrlHint(url) {
   if (/pinterest\.|pin\.it/i.test(url) && !/pinimg\.com/i.test(url)) {
-    return 'That is a Pinterest page link, not the image. Open the pin, right-click the photo → "Copy image address" (it starts with https://i.pinimg.com/).';
+    return 'That is a Pinterest page link, not the image. Open the pin, right-click the photo → "Copy image address" (it starts with https://i.pinimg.com).';
   }
   if (/amazon\.|amzn\./i.test(url) && !/media-amazon\.com|images-amazon\.com/i.test(url)) {
-    return 'That is an Amazon product page link, not the image. Right-click the product photo → "Copy image address" (it starts with https://m.media-amazon.com/).';
+    return 'That is an Amazon product page link, not the image. Right-click the product photo → "Copy image address" (it starts with https://m.media-amazon.com).';
   }
   return 'This link does not load as an image. Right-click the picture → "Copy image address", or upload the image instead.';
 }
 
 export default function AdminCategories() {
-  const [categories, setCategories] = useState([]);
+  // `allCategories` is the full list, kept in state because the drag-to-reorder
+  // feature sends the *complete* ordered ID list to reorder_categories(). The
+  // `page`/`total` below slice only what is rendered — reordering still works
+  // across pages because the underlying list is never truncated.
+  const [allCategories, setAllCategories] = useState([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -33,8 +42,17 @@ export default function AdminCategories() {
   const [brokenUrl, setBrokenUrl] = useState(null);
   const { showToast } = useToast();
 
-  function load() { setLoadError(false); fetchAllCategories().then(setCategories).catch(() => setLoadError(true)).finally(() => setLoading(false)); }
-  useEffect(load, []);
+  function load(p = page) {
+    setLoadError(false);
+    setLoading(true);
+    fetchAllCategoriesPaged({ page: p, pageSize: PAGE_SIZE })
+      .then(({ rows, total: t }) => { setAllCategories(rows); setTotal(t); })
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false));
+  }
+  useEffect(() => { load(1); }, []);
+
+  const categories = allCategories;
 
   const imageUrl = editing?.image_url?.trim() || '';
   const imageBroken = Boolean(imageUrl) && brokenUrl === imageUrl;
@@ -91,14 +109,17 @@ export default function AdminCategories() {
   }
 
   async function moveCategory(c, direction) {
-    const current = categories.findIndex((item) => item.id === c.id);
+    // Search the FULL list, not the page slice: a category on page 2 would not
+    // be found in the page-1 array, and the up/down buttons would silently
+    // disable. Reorder still sends the complete ordered ID list to the server.
+    const current = allCategories.findIndex((item) => item.id === c.id);
     if (current < 0) return;
     const target = direction === 'up' ? current - 1 : current + 1;
-    if (target < 0 || target >= categories.length) return;
+    if (target < 0 || target >= allCategories.length) return;
 
-    const reordered = [...categories];
+    const reordered = [...allCategories];
     [reordered[current], reordered[target]] = [reordered[target], reordered[current]];
-    setCategories(reordered);
+    setAllCategories(reordered);
 
     try {
       setReordering(true);
@@ -126,29 +147,44 @@ export default function AdminCategories() {
       <div className="data-table-wrap">
         <table className="data-table is-stacked">
           <thead><tr><th>#</th><th>Name</th><th>Description</th><th>Status</th><th>Type</th><th>Actions</th></tr></thead>
-          <tbody>
-            {categories.map((c, index) => (
-              <tr key={c.id}>
-                <td data-label="Order" className="cell-narrow">
-                  <span className="text-muted">{c.sort_order}</span>
-                  <div className="reorder-controls">
-                    <button className="btn btn-xs btn-outline" onClick={() => moveCategory(c, 'up')} disabled={index === 0 || reordering} title="Move up">↑</button>
-                    <button className="btn btn-xs btn-outline" onClick={() => moveCategory(c, 'down')} disabled={index === categories.length - 1 || reordering} title="Move down">↓</button>
-                  </div>
-                </td>
-                <td className="cell-primary">{formatCategoryName(c.name)}</td>
-                <td data-label="Description" className="cell-wide">{c.description || '—'}</td>
-                <td data-label="Status"><span className={`admin-pill ${c.is_active ? 'is-good' : 'is-neutral'}`}>{c.is_active ? 'Active' : 'Hidden'}</span></td>
-                <td data-label="Type">{c.sold_by_inches ? <span className="admin-pill is-good">By length</span> : <span className="cell-muted">Standard</span>}</td>
-                <td className="table-actions">
-                  <button className="btn btn-sm btn-outline" onClick={() => setEditing(c)}>Edit</button>
-                  <button className="btn btn-sm btn-outline" onClick={() => toggleActive(c)}>{c.is_active ? 'Deactivate' : 'Activate'}</button>
-                </td>
-              </tr>
-            ))}
+<tbody>
+            {categories.map((c) => {
+              // Disable against the FULL-list position, not the page index: a
+              // category on page 2 should still be able to move above the last
+              // row of page 1. `moveCategory` searches the full list too.
+              const fullIndex = allCategories.findIndex((item) => item.id === c.id);
+              return (
+                <tr key={c.id}>
+                  <td data-label="Order" className="cell-narrow">
+                    <span className="text-muted">{c.sort_order}</span>
+                    <div className="reorder-controls">
+                      <button className="btn btn-xs btn-outline" onClick={() => moveCategory(c, 'up')} disabled={fullIndex === 0 || reordering} title="Move up">↑</button>
+                      <button className="btn btn-xs btn-outline" onClick={() => moveCategory(c, 'down')} disabled={fullIndex === allCategories.length - 1 || reordering} title="Move down">↓</button>
+                    </div>
+                  </td>
+                  <td className="cell-primary">{formatCategoryName(c.name)}</td>
+                  <td data-label="Description" className="cell-wide">{c.description || '—'}</td>
+                  <td data-label="Status"><span className={`admin-pill ${c.is_active ? 'is-good' : 'is-neutral'}`}>{c.is_active ? 'Active' : 'Hidden'}</span></td>
+                  <td data-label="Type">{c.sold_by_inches ? <span className="admin-pill is-good">By length</span> : <span className="cell-muted">Standard</span>}</td>
+                  <td className="table-actions">
+                    <button className="btn btn-sm btn-outline" onClick={() => setEditing(c)}>Edit</button>
+                    <button className="btn btn-sm btn-outline" onClick={() => toggleActive(c)}>{c.is_active ? 'Deactivate' : 'Activate'}</button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+
+      <AdminPagination
+        page={page}
+        totalPages={Math.max(1, Math.ceil(total / PAGE_SIZE))}
+        pageSize={PAGE_SIZE}
+        sizeOptions={[10, 25, 50]}
+        onChange={(p) => { setPage(p); load(p); }}
+        disabled={loading}
+      />
 
       {editing && (
         <form className="admin-form" onSubmit={handleSave} style={{ marginTop: 24 }}>

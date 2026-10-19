@@ -1735,6 +1735,31 @@ html, body { overflow-x: hidden; }
 .admin-save-bar > div { display: flex; gap: 8px; }
 .cart-delivery-note { margin: 4px 0 16px; }
 
+/* ===== ADMIN: pagination =====
+   One shared control bar under every paginated table. It mirrors the existing
+   admin buttons/pills: the same .btn classes, the same muted text colour, so it
+   looks like it belongs rather than like a new widget. The size selector and
+   the "Page X of Y" label sit either side of the page numbers so the bar never
+   feels crowded. */
+.admin-pagination {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+  margin-top: 16px; padding: 12px 0; background: #fff; border-top: 1px solid var(--color-border);
+  font-size: 0.85rem; color: var(--color-text-muted);
+}
+.admin-pagination-size { display: inline-flex; align-items: center; gap: 8px; color: var(--color-text-muted); }
+.admin-pagination-size select { padding: 4px 8px; font-size: 0.85rem; }
+.admin-pagination-controls { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.admin-pagination-controls .btn { min-width: 38px; }
+.admin-pagination-ellipsis { padding: 0 4px; color: var(--color-text-muted); }
+.admin-pagination-status { margin-left: auto; }
+.admin-pagination-status[aria-live="polite"] { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {
+  .admin-pagination { gap: 8px; padding: 10px 0; }
+  .admin-pagination-status { margin-left: 0; width: 100%; text-align: center; }
+  .admin-pagination-controls { order: 3; width: 100%; justify-content: center; }
+}
+
 @media (max-width: 640px) {
   .admin-panel { padding: 16px; }
   .admin-info-list > div { grid-template-columns: 1fr; gap: 2px; }

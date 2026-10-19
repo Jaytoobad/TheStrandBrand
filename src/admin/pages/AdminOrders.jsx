@@ -1,19 +1,22 @@
 ﻿import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchAllOrders, previewExpiredFailedOrders, clearExpiredFailedOrders } from '../../services/admin';
+import { fetchAllOrdersPaged, previewExpiredFailedOrders, clearExpiredFailedOrders } from '../../services/admin';
 import { formatMoney, formatOrderStatus } from '../../config/siteConfig';
-import PageLoader from '../../components/PageLoader';
 import StatusPill from '../components/StatusPill';
 import LoadError from '../components/LoadError';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useToast } from '../../context/ToastContext';
 import { notifyOrdersCleared } from '../orderEvents';
+import AdminPagination, { PaginationSkeleton } from '../components/AdminPagination';
 
+const PAGE_SIZE = 25;
 const STATUS_HIDDEN = '__hidden__';
 const STATUSES = ['pending_payment', 'paid', 'processing', 'packaged', 'delivered', 'cancelled', 'expired', 'refunded'];
 
 export default function AdminOrders() {
   const [orders, setOrders] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
@@ -24,18 +27,19 @@ export default function AdminOrders() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { showToast } = useToast();
 
-  function load() {
+  function load(p = page) {
     setLoading(true);
     setLoadError(false);
     const includeHidden = status === STATUS_HIDDEN;
     const statusQuery = includeHidden ? '' : status;
-    fetchAllOrders({ status: statusQuery || undefined, paymentStatus: paymentStatus || undefined, search: search || undefined, includeHidden })
-      .then((rows) => setOrders(includeHidden ? rows.filter((o) => o.status === 'cancelled' || o.status === 'expired') : rows))
+    fetchAllOrdersPaged({ status: statusQuery || undefined, paymentStatus: paymentStatus || undefined, search: search || undefined, includeHidden, page: p, pageSize: PAGE_SIZE })
+      .then(({ rows, total: t }) => { setOrders(rows); setTotal(t); })
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
   }
 
-  useEffect(load, [status, paymentStatus]);
+  // Filters and search reset the page; page changes alone keep the filters.
+  useEffect(() => { setPage(1); load(1); }, [status, paymentStatus, search]);
 
   async function loadPreview() {
     setClearing(true);
@@ -65,13 +69,15 @@ export default function AdminOrders() {
     }
   }
 
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
   return (
     <div>
       <div className="admin-header"><h1>Orders</h1></div>
-      {loadError && <LoadError what="orders" onRetry={load} />}
+      {loadError && orders.length === 0 && <LoadError what="orders" onRetry={() => load(1)} />}
 
       <div className="admin-toolbar">
-        <input type="search" aria-label="Search orders" placeholder="Search order #, customer, email…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && load()} />
+        <input type="search" aria-label="Search orders" placeholder="Search order #, customer, email…" value={search} onChange={(e) => setSearch(e.target.value)} />
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
           <option value={STATUS_HIDDEN}>Cancelled / expired (older)</option>
@@ -90,10 +96,12 @@ export default function AdminOrders() {
         </button>
       </div>
 
-      {loading ? <PageLoader /> : (
-        <div className="data-table-wrap">
-          <table className="data-table is-stacked">
-            <thead><tr><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th>Date</th></tr></thead>
+      <div className="data-table-wrap">
+        <table className="data-table is-stacked">
+          <thead><tr><th>Order #</th><th>Customer</th><th>Items</th><th>Total</th><th>Payment</th><th>Status</th><th>Date</th></tr></thead>
+          {loading ? (
+            <PaginationSkeleton colSpan={7} />
+          ) : (
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id}>
@@ -107,10 +115,19 @@ export default function AdminOrders() {
                 </tr>
               ))}
             </tbody>
-          </table>
-          {orders.length === 0 && <p className="empty-state">No orders match your filters.</p>}
-        </div>
-      )}
+          )}
+        </table>
+        {orders.length === 0 && !loading && <p className="empty-state">No orders match your filters.</p>}
+      </div>
+
+      <AdminPagination
+        page={page}
+        totalPages={totalPages}
+        pageSize={PAGE_SIZE}
+        sizeOptions={[10, 25, 50]}
+        onChange={(p) => { setPage(p); load(p); }}
+        disabled={loading}
+      />
 
       <ConfirmDialog
         open={confirmOpen}

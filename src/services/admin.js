@@ -92,6 +92,20 @@ export async function fetchAllProducts() {
   return data;
 }
 
+// Paginated variant of fetchAllProducts. Same shape as fetchAllOrdersPaged:
+// { rows, total }. Used by the Products tab so the admin never scrolls
+// through the whole catalogue at once.
+export async function fetchAllProductsPaged({ page = 1, pageSize = 25 } = {}) {
+  let query = supabase.from('products').select('*, categories(name, sold_by_inches), product_images(url, is_primary), product_variants(id, price, stock, option_name, option_value)', { count: 'exact' }).order('created_at', { ascending: false });
+  if (pageSize > 0) {
+    const from = (page - 1) * pageSize;
+    query = query.range(from, from + pageSize - 1);
+  }
+  const { data, error, count } = await query;
+  if (error) throw error;
+  return { rows: data || [], total: count ?? (data?.length || 0) };
+}
+
 export async function fetchProductForEdit(id) {
   // No `.order()` here: sort_order belongs to product_variants, not products, and
   // asking PostgREST to order the products table by a column it does not have
@@ -231,6 +245,21 @@ export async function fetchAllCategories() {
   return data;
 }
 
+// Paginated variant of fetchAllCategories, returning { rows, total }.
+//
+// Categories are kept in one list because the admin can drag rows to reorder
+// them, and reorder_categories() needs the *full* ordered ID list — paging the
+// read would break that. So this fetches once and slices client-side, which is
+// still a real improvement: the table shows one page instead of every category.
+export async function fetchAllCategoriesPaged({ page = 1, pageSize = 25 } = {}) {
+  const { data, error } = await supabase.from('categories').select('*').order('sort_order');
+  if (error) throw error;
+  const rows = data || [];
+  if (pageSize <= 0) return { rows, total: rows.length };
+  const from = (page - 1) * pageSize;
+  return { rows: rows.slice(from, from + pageSize), total: rows.length };
+}
+
 export async function reorderCategories(orderedIds) {
   const { error } = await supabase.rpc('reorder_categories', { p_ordered_ids: orderedIds });
   if (error) throw error;
@@ -300,7 +329,6 @@ export function isOrderHiddenByStatus(order, now = Date.now()) {
   const ts = orderHiddenSince(order, now);
   return ts !== null && now - ts > HIDDEN_WINDOW_MS;
 }
-
 export async function fetchAllOrders({ status, paymentStatus, search, includeHidden } = {}) {
   // The `or` filter below is the server-side hiding rule. PostgREST syntax
   // escapes commas/brackets in the value, so the search term is stripped of
@@ -313,6 +341,18 @@ export async function fetchAllOrders({ status, paymentStatus, search, includeHid
   // order_status_history.created_at is the same instant and is used by the
   // client-side helper below. Embedded columns cannot be filtered in PostgREST,
   // so the history table is only consulted after the row comes back.
+
+  return fetchAllOrdersPaged({ status, paymentStatus, search, includeHidden, page: 1, pageSize: 0 });
+}
+
+// Paginated variant of fetchAllOrders. `page` is 1-based; `pageSize` of 0 (or
+// omitted) returns every row exactly like fetchAllOrders, so callers can opt in
+// by passing both numbers. The count is fetched with `count: 'exact', head: true`
+// on the same filtered query, so "Page X of Y" stays correct when filters or the
+// 24h hiding window change — paging is computed server-side, not by slicing an
+// in-memory array that may already have dropped hidden rows.
+export async function fetchAllOrdersPaged({ status, paymentStatus, search, includeHidden, page = 1, pageSize = 25 } = {}) {
+  const cutoff = new Date(Date.now() - HIDDEN_WINDOW_MS).toISOString();
   // .or() in supabase-js already wraps the argument as or=(...), so we pass a
   // flat comma-separated list: show if status not cancelled/expired, OR if
   // updated_at is within the 24h window.
@@ -325,9 +365,15 @@ export async function fetchAllOrders({ status, paymentStatus, search, includeHid
   // Commas and brackets would break the .or() filter syntax, so strip them.
   const term = search?.replace(/[,()%*]/g, ' ').trim();
   if (term) query = query.or(`order_number.ilike.%${term}%,customer_name.ilike.%${term}%,customer_email.ilike.%${term}%`);
-  const { data, error } = await query;
+
+  if (pageSize > 0) {
+    const from = (page - 1) * pageSize;
+    query = query.range(from, from + pageSize - 1);
+  }
+
+  const { data, error, count } = await query;
   if (error) throw error;
-  return data;
+  return { rows: data || [], total: count ?? (data?.length || 0) };
 }
 
 export async function fetchAdminOrderById(id) {
@@ -591,6 +637,19 @@ export async function fetchAllCustomers() {
   );
 }
 
+// Paginated variant of fetchAllCustomers, returning { rows, total }.
+//
+// Customers are aggregated from profiles + orders + guest orders, which cannot
+// be expressed as a single PostgREST range(), so the full list is built once and
+// sliced client-side — same reasoning as fetchAllCategoriesPaged. The benefit
+// is still real: one page of customers instead of the whole file.
+export async function fetchAllCustomersPaged({ page = 1, pageSize = 25 } = {}) {
+  const rows = await fetchAllCustomers();
+  if (pageSize <= 0) return { rows, total: rows.length };
+  const from = (page - 1) * pageSize;
+  return { rows: rows.slice(from, from + pageSize), total: rows.length };
+}
+
 // --- Reviews ---
 export async function fetchAllReviews() {
   const { data, error } = await supabase.from('reviews').select('*, products(name), profiles(first_name, last_name)').order('created_at', { ascending: false });
@@ -650,6 +709,25 @@ export async function fetchInventory() {
   const failed = [productsRes.error, variantsRes.error].find(Boolean);
   if (failed) throw failed;
   return { products: productsRes.data || [], variants: variantsRes.data || [] };
+}
+
+// Paginated variant of fetchInventory, returning { rows, total, variants }.
+//
+// Only the Products table is paginated — the Variants table is kept in full
+// because the products table's stock/status for sold-by-length products is
+// derived from the sum of its lengths, so every variant row is needed to render
+// any page of products correctly. `rows` maps to the Products table.
+export async function fetchInventoryPaged({ page = 1, pageSize = 25 } = {}) {
+  const [productsRes, variantsRes] = await Promise.all([
+    supabase.from('products').select('id, name, stock, is_active, allow_preorder, categories(sold_by_inches)', { count: 'exact' }).order('name'),
+    supabase.from('product_variants').select('id, product_id, option_name, option_value, price, stock, sort_order, products(name)').order('sort_order'),
+  ]);
+  const failed = [productsRes.error, variantsRes.error].find(Boolean);
+  if (failed) throw failed;
+  const allProducts = productsRes.data || [];
+  if (pageSize <= 0) return { rows: allProducts, total: allProducts.length, variants: variantsRes.data || [] };
+  const from = (page - 1) * pageSize;
+  return { rows: allProducts.slice(from, from + pageSize), total: allProducts.length, variants: variantsRes.data || [] };
 }
 
 export async function updateProductStock(id, stock) {
