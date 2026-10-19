@@ -1480,10 +1480,13 @@ html, body { overflow-x: hidden; }
 .data-table tr:hover td { background: #fbf7f3; }
 .table-actions { display: flex; gap: 8px; }
 
-.admin-stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 32px; }
+.admin-stat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin-bottom: 32px; }
 .admin-stat-card { background: #fff; border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: 18px 20px; }
-/* Scales down so large totals (e.g. GH₵120,000.00) stay inside the card */
-.admin-stat-card span { display: block; font-size: clamp(1.15rem, 1.5vw, 1.5rem); font-weight: 700; font-family: var(--font-heading); overflow-wrap: anywhere; }
+/* The amount must stay on ONE line — a total like GH₵120,000.00 used to break
+   so the ".00" dropped onto a second line and looked sloppy. nowrap keeps the
+   whole figure together; the card min-width above gives it room, and the
+   clamp() font sizing shrinks very large totals instead of wrapping them. */
+.admin-stat-card span { display: block; font-size: clamp(1rem, 1.35vw, 1.4rem); font-weight: 700; font-family: var(--font-heading); white-space: nowrap; }
 .admin-stat-card label { font-size: 0.78rem; color: var(--color-text-muted); }
 
 .admin-form { max-width: 640px; background: #fff; padding: 24px; border-radius: var(--radius-md); border: 1px solid var(--color-border); }
@@ -1591,9 +1594,11 @@ html, body { overflow-x: hidden; }
 @media (max-width: 640px) {
   .admin-main { padding: 16px 14px; }
   .admin-header h1 { font-size: 1.6rem; }
-  .admin-stat-cards { grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 22px; }
-  .admin-stat-card { padding: 14px; }
-  .admin-stat-card span { font-size: 1.15rem; }
+  /* One card per row on the narrowest screens so a money amount never has to
+     wrap; two per row is fine once the viewport is wide enough for the figure. */
+  .admin-stat-cards { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 22px; }
+  .admin-stat-card { padding: 12px 14px; }
+  .admin-stat-card span { font-size: 1rem; white-space: nowrap; }
   .admin-toolbar input, .admin-toolbar select { flex: 1 1 100%; min-width: 0; }
   .admin-form { padding: 16px; }
   .variant-row { grid-template-columns: 1fr 1fr; }
