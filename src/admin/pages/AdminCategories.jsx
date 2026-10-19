@@ -28,11 +28,9 @@ function imageUrlHint(url) {
 export default function AdminCategories() {
   // `fullList` is the complete category list, fetched once. It is kept in state
   // because the drag-to-reorder feature sends the *complete* ordered ID list to
-  // reorder_categories(), and because the stock/status of a sold-by-length
-  // product is derived from the sum of its lengths — every variant row is
-  // needed to render any page of products correctly. `page`/`total` slice only
-  // what is rendered, so the table shows one page while reorder still works
-  // across pages.
+  // reorder_categories(), and because a category on page 2 has to be findable
+  // when the admin moves it. `page`/`total` slice only what is rendered, so the
+  // table shows one page while reorder still works across pages.
   const [fullList, setFullList] = useState([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -116,27 +114,27 @@ export default function AdminCategories() {
     }
   }
 
-  async function moveCategory(c, direction) {
+async function moveCategory(c, direction) {
     // Search the FULL list, not the page slice: a category on page 2 would not
     // be found in the page-1 array, and the up/down buttons would silently
     // disable. Reorder still sends the complete ordered ID list to the server.
-    const current = allCategories.findIndex((item) => item.id === c.id);
+    const current = fullList.findIndex((item) => item.id === c.id);
     if (current < 0) return;
     const target = direction === 'up' ? current - 1 : current + 1;
-    if (target < 0 || target >= allCategories.length) return;
+    if (target < 0 || target >= fullList.length) return;
 
-    const reordered = [...allCategories];
+    const reordered = [...fullList];
     [reordered[current], reordered[target]] = [reordered[target], reordered[current]];
-    setAllCategories(reordered);
+    setFullList(reordered);
 
     try {
       setReordering(true);
-      await reorderCategories(reordered.map((c) => c.id));
-      await load();
+      await reorderCategories(reordered.map((cat) => cat.id));
+      showToast('Category order saved');
     } catch {
-      showToast('Could not reorder category.', 'error');
+      showToast('Could not reorder category.');
       load();
-    } finally {
+} finally {
       setReordering(false);
     }
   }
@@ -145,7 +143,7 @@ export default function AdminCategories() {
   // the rows show a skeleton instead, so the admin keeps their place. The
   // reorder form below stays visible too, which is fine: it is empty until the
   // admin opens it.
-  if (loading && allCategories.length === 0) return <PageLoader />;
+  if (loading && fullList.length === 0) return <PageLoader />;
 
   return (
     <div>
@@ -159,19 +157,19 @@ export default function AdminCategories() {
       <div className="data-table-wrap">
         <table className="data-table is-stacked">
           <thead><tr><th>#</th><th>Name</th><th>Description</th><th>Status</th><th>Type</th><th>Actions</th></tr></thead>
-<tbody>
+          <tbody>
             {categories.map((c) => {
               // Disable against the FULL-list position, not the page index: a
               // category on page 2 should still be able to move above the last
               // row of page 1. `moveCategory` searches the full list too.
-              const fullIndex = allCategories.findIndex((item) => item.id === c.id);
+              const fullIndex = fullList.findIndex((item) => item.id === c.id);
               return (
                 <tr key={c.id}>
                   <td data-label="Order" className="cell-narrow">
                     <span className="text-muted">{c.sort_order}</span>
                     <div className="reorder-controls">
                       <button className="btn btn-xs btn-outline" onClick={() => moveCategory(c, 'up')} disabled={fullIndex === 0 || reordering} title="Move up">↑</button>
-                      <button className="btn btn-xs btn-outline" onClick={() => moveCategory(c, 'down')} disabled={fullIndex === allCategories.length - 1 || reordering} title="Move down">↓</button>
+                      <button className="btn btn-xs btn-outline" onClick={() => moveCategory(c, 'down')} disabled={fullIndex === fullList.length - 1 || reordering} title="Move down">↓</button>
                     </div>
                   </td>
                   <td className="cell-primary">{formatCategoryName(c.name)}</td>
