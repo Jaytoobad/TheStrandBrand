@@ -26,11 +26,14 @@ function imageUrlHint(url) {
 }
 
 export default function AdminCategories() {
-  // `allCategories` is the full list, kept in state because the drag-to-reorder
-  // feature sends the *complete* ordered ID list to reorder_categories(). The
-  // `page`/`total` below slice only what is rendered — reordering still works
-  // across pages because the underlying list is never truncated.
-  const [allCategories, setAllCategories] = useState([]);
+  // `fullList` is the complete category list, fetched once. It is kept in state
+  // because the drag-to-reorder feature sends the *complete* ordered ID list to
+  // reorder_categories(), and because the stock/status of a sold-by-length
+  // product is derived from the sum of its lengths — every variant row is
+  // needed to render any page of products correctly. `page`/`total` slice only
+  // what is rendered, so the table shows one page while reorder still works
+  // across pages.
+  const [fullList, setFullList] = useState([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -42,17 +45,22 @@ export default function AdminCategories() {
   const [brokenUrl, setBrokenUrl] = useState(null);
   const { showToast } = useToast();
 
-  function load(p = page) {
+  function load() {
     setLoadError(false);
     setLoading(true);
-    fetchAllCategoriesPaged({ page: p, pageSize: PAGE_SIZE })
-      .then(({ rows, total: t }) => { setAllCategories(rows); setTotal(t); })
+    // pageSize 0 returns every row (see fetchAllCategoriesPaged), so the full
+    // list is in memory for reorder and the display is sliced below.
+    fetchAllCategoriesPaged({ page: 1, pageSize: 0 })
+      .then(({ rows, total: t }) => { setFullList(rows); setTotal(t); })
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
   }
-  useEffect(() => { load(1); }, []);
+  useEffect(load, []);
 
-  const categories = allCategories;
+  // Page slice of the full list. Reorder mutates `fullList` and re-slices here,
+  // so the visible rows always reflect the latest order without a refetch.
+  const from = (page - 1) * PAGE_SIZE;
+  const categories = fullList.slice(from, from + PAGE_SIZE);
 
   const imageUrl = editing?.image_url?.trim() || '';
   const imageBroken = Boolean(imageUrl) && brokenUrl === imageUrl;
@@ -133,7 +141,11 @@ export default function AdminCategories() {
     }
   }
 
-  if (loading) return <PageLoader />;
+  // Don't return <PageLoader /> on every page turn — the table header stays and
+  // the rows show a skeleton instead, so the admin keeps their place. The
+  // reorder form below stays visible too, which is fine: it is empty until the
+  // admin opens it.
+  if (loading && allCategories.length === 0) return <PageLoader />;
 
   return (
     <div>
@@ -182,7 +194,7 @@ export default function AdminCategories() {
         totalPages={Math.max(1, Math.ceil(total / PAGE_SIZE))}
         pageSize={PAGE_SIZE}
         sizeOptions={[10, 25, 50]}
-        onChange={(p) => { setPage(p); load(p); }}
+        onChange={(p) => { setPage(p); }}
         disabled={loading}
       />
 

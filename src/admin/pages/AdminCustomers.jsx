@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchAllCustomersPaged } from '../../services/admin';
 import { formatMoney } from '../../config/siteConfig';
+import PageLoader from '../../components/PageLoader';
 import LoadError from '../components/LoadError';
 import AdminPagination, { PaginationSkeleton } from '../components/AdminPagination';
 
