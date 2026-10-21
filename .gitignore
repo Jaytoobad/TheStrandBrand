@@ -31,3 +31,4 @@ skills-lock.json
 site-agent/simulation-state.json
 site-agent/state.json
 site-agent/test-state.json
+site-agent/incidents/
