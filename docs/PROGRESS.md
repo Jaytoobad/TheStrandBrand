@@ -699,3 +699,31 @@
   noticed: the `ai-error-triage` pg_cron job created by migration 0024 is no longer in
   `cron.job`, so the AI error triage is not being scheduled. Not changed here (outside this
   phase): either it was removed on purpose or it was lost.
+
+## Phase 21: The red X on every push is gone — DONE
+- Investigated the failed deployments the owner saw on every push. The site was never the
+  problem: the production domain `thestrandbrand.com` is served by Vercel (DNS → Vercel,
+  `Server: Vercel`) and every Vercel deployment reports success. The red X was the check run
+  `Workers Builds: thestrandbrand` — a second, Cloudflare Workers pipeline connected to this
+  repository. It had failed on EVERY commit since it was connected (it goes back to 10 Oct,
+  before this work) because the repository had no wrangler configuration at all, so the
+  deploy step had nothing to deploy.
+- Fixed it: `wrangler.toml` serves the built single-page app from `./dist` with
+  `not_found_handling = "single-page-application"` (the same fallback the `vercel.json`
+  rewrite gives), `package.json` gains a `deploy` script and the `engines.node >= 20.19.0`
+  that Vite 8 requires. Validated locally with `wrangler deploy --dry-run` (81 asset files).
+  The check passed on the first push after the change (23:28Z):
+  `Workers Builds: thestrandbrand success`.
+- Fixed the trigger cron as well: `net.http_post(url, body, params, headers)` takes the
+  Authorization header as the FOURTH argument. It was passed as the second argument, so the
+  header went out as the request body and the function answered 401 — the schedule was
+  running but never started an agent. Verified: 23:00 and 23:30 both returned 200 and both
+  produced a green agent run (runs 78 and 79, 5/5 health checks, 0 new incidents).
+- The agent now runs every 30 minutes, on the half hour, from Supabase's clock.
+- Deployment facts worth keeping: the live site's asset hashes differ from a local build
+  because the local build inlines the local `.env` values (`VITE_PUBLIC_SITE_URL`,
+  `VITE_PUBLIC_POSTHOG_*`). That is not a stale deployment — the live build contains every
+  source change, and the only later commits touch the agent, the docs and the workflows.
+- NEEDS OWNER: optional — the site is now also deployed to Cloudflare Workers (workers.dev).
+  The production domain still points at Vercel; pointing it at Workers, or turning the
+  Cloudflare project off, is a dashboard decision.
