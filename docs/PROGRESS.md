@@ -603,5 +603,29 @@
   test, not a finished patch; a human still writes the fix. `failover`,
   `feature-flag` and `fix-config` are not implemented. `main` has no branch
   protection (free plan), so "a human reviews the PR" is a process rule, not
-  a technical one — repo auto-merge is off.
+  a   technical one — repo auto-merge is off.
+- NEEDS OWNER: none. No migration, payment, auth or production-data change.
+
+## Phase 18: Fix-path drill + test isolation — DONE
+- Added `.github/workflows/verify-agent-fix-path.yml` (manual only, `workflow_dispatch`).
+  It exercises exactly the two things the agent's fix path needs from GitHub: a
+  `DEPLOY_TOKEN`-authenticated branch push and a Pull Request API call. It opens
+  a throwaway PR, closes it and deletes the branch, so it touches no production.
+  This closes the "still unexercised end to end" gap from Phase 17 for the
+  branch/PR path without needing a real incident. The Vercel rollback path is
+  still unexercised, because a real rollback would move the live site — the
+  owner's call, not an agent's.
+- Fixed a real test hazard in `site-agent/tests/fix-engine.test.js`: the
+  `gitCleanup` test used `vi.doMock('child_process')`, which is registered after
+  `site-agent/lib/fix-engine.js` is imported, so the mock never applied and the
+  test ran real `git checkout main` / `git branch -D` against the working
+  repository. It also timed out intermittently under the full parallel suite
+  (1 failure in 394). `child_process` is now mocked at module level, matching the
+  pattern already used in `site-agent/tests/fix-engine-pr.test.js`.
+- `.github/workflows/site-agent.yml` now passes `AGENT_FLUSH_FAILURE_THRESHOLD` and
+  `AGENT_FLUSH_ALERT_COOLDOWN_MS` through as repository variables. Both keep their
+  in-code defaults (3 consecutive failures, 24h silence) when unset.
+- `site-agent/SETUP.md`: documented the two new variables and added a "Drills"
+  section listing the two manual workflows and what each one proves.
+- `npm run build` passes. `npx vitest run` 394/394 pass (24 files).
 - NEEDS OWNER: none. No migration, payment, auth or production-data change.

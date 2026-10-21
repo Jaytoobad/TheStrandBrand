@@ -37,6 +37,8 @@ owner turns it on. Merging any of it to `main` starts nothing.
 | `AUTO_FIX_PROTECTED_AREAS` | Auto-fix protected areas (never recommended) | `false` |
 | `INCIDENT_CONFIRMATION_THRESHOLD` | Consecutive failures before an incident | `3` |
 | `MAX_FIX_ATTEMPTS` | Fix attempts per incident before human | `3` |
+| `AGENT_FLUSH_FAILURE_THRESHOLD` | Failed state flushes before the admin is alerted | `3` |
+| `AGENT_FLUSH_ALERT_COOLDOWN_MS` | Silence between flush alerts (ms) | `86400000` (24h) |
 | `SITE_URL` | Site to health-check | `https://thestrandbrand.com` |
 | `SMS_PROVIDER` | `sasusync` or `dry-run` | `dry-run` |
 | `SASUSYNC_SENDER_ID` | Approved sender ID (alphanumeric, ≤11 chars) | `StrandBrand` |
@@ -115,6 +117,13 @@ and `0XXXXXXXXX` automatically and rejects anything else.
 - Redaction: names, emails, phones and API keys are
   redacted before anything is sent to Gemini. Tests prove
   the request body never contains raw PII.
+
+## Drills (no production impact)
+
+| Workflow | What it proves |
+| --- | --- |
+| `Verify Agent Fix Path` (Actions → Run workflow) | `DEPLOY_TOKEN` can push a branch and open a pull request. It opens a throwaway PR, closes it and deletes the branch. Touches nothing in production. |
+| `Site Reliability Agent` (Actions → Run workflow) | One real agent run: health checks, incident detection, state flush. Read-only against production. |
 
 ## Run it locally (dry-run)
 

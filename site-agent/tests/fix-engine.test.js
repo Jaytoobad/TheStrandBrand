@@ -9,6 +9,11 @@ import path from 'path';
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
+// All git commands are mocked: no repo is touched.
+vi.mock('child_process', () => ({
+  execSync: vi.fn().mockReturnValue(Buffer.from('')),
+}));
+
 describe('FixEngine', () => {
   let fixEngine;
   let stateManager;
@@ -540,8 +545,8 @@ mockFetch
 
   describe('git helpers', () => {
     it('gitCleanup handles errors gracefully', async () => {
-      const execSync = vi.fn().mockImplementation(() => { throw new Error('git error'); });
-      vi.doMock('child_process', () => ({ execSync }));
+      const { execSync } = await import('child_process');
+      execSync.mockImplementation(() => { throw new Error('git error'); });
       await expect(fixEngine.gitCleanup('test-branch')).resolves.toBeUndefined();
     });
   });
