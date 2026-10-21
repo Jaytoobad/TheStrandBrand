@@ -49,8 +49,17 @@ jobs:
       - name: Configure git remote for fix pull requests
         # Only needed when the agent may open a fix PR. Skipped (and the
         # plain read-only remote is left in place) until DEPLOY_TOKEN exists.
-        if: ${{ secrets.DEPLOY_TOKEN != '' }}
-        run: git remote set-url origin "https://x-access-token:${{ secrets.DEPLOY_TOKEN }}@github.com/${{ github.repository }}.git"
+        # NOTE: the secrets context is not allowed in a step-level `if`, so the
+        # check is done in the shell instead.
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          if [ -n "$DEPLOY_TOKEN" ]; then
+            git remote set-url origin "https://x-access-token:$DEPLOY_TOKEN@github.com/${{ github.repository }}.git"
+            echo "git remote configured for fix pull requests"
+          else
+            echo "DEPLOY_TOKEN not set: fix pull requests are disabled"
+          fi
 
       - name: Set up Node
         uses: actions/setup-node@v4
