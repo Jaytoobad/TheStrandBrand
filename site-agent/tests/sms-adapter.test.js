@@ -215,4 +215,21 @@ describe('createSmsAdapter factory', () => {
     const adapter = createSmsAdapter(config);
     expect(adapter).toBeInstanceOf(DryRunSmsAdapter);
   });
+
+  it('falls back to DryRunSmsAdapter when sasusync has no API key', () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const config = {
+      sms: {
+        provider: 'sasusync',
+        apiKey: '',
+        senderId: 'StrandBrand',
+        baseUrl: 'https://sms.sasusync.com/api/v1',
+      },
+    };
+
+    const adapter = createSmsAdapter(config);
+    expect(adapter).toBeInstanceOf(DryRunSmsAdapter);
+    expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining('dry-run'));
+    consoleWarn.mockRestore();
+  });
 });

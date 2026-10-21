@@ -58,6 +58,34 @@ describe('site-agent config kill switches', () => {
   });
 });
 
+describe('SMS provider', () => {
+  const saved = process.env.SMS_PROVIDER;
+
+  afterEach(() => {
+    if (saved === undefined) delete process.env.SMS_PROVIDER;
+    else process.env.SMS_PROVIDER = saved;
+    vi.resetModules();
+  });
+
+  it('defaults to sasusync when SMS_PROVIDER is unset', async () => {
+    delete process.env.SMS_PROVIDER;
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.sms.provider).toBe('sasusync');
+  });
+
+  it('honours SMS_PROVIDER=dry-run', async () => {
+    process.env.SMS_PROVIDER = 'dry-run';
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.sms.provider).toBe('dry-run');
+  });
+
+  it('trims and lowercases SMS_PROVIDER', async () => {
+    process.env.SMS_PROVIDER = ' DRY-RUN ';
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.sms.provider).toBe('dry-run');
+  });
+});
+
 describe('vercel rollback window', () => {
   const saved = process.env.VERCEL_ROLLBACK_WINDOW_MINUTES;
 

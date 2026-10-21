@@ -221,6 +221,12 @@ export class DryRunSmsAdapter extends SmsAdapter {
 
 export function createSmsAdapter(config) {
   if (config.sms.provider === 'sasusync') {
+    if (!config.sms.apiKey) {
+      // No key => nothing can be sent. Fall back to the dry-run adapter
+      // instead of throwing, so a missing key never breaks a whole agent run.
+      console.warn('[sms-adapter] SASUSYNC_API_KEY is not set: falling back to dry-run (no messages will be sent).');
+      return new DryRunSmsAdapter();
+    }
     return new SasuSyncSmsAdapter({
       apiKey: config.sms.apiKey,
       senderId: config.sms.senderId,
