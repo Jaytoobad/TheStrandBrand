@@ -166,3 +166,47 @@ describe('StateManager', () => {
     expect(newStateManager.getDailyCounter('smsCount')).toBe(3);
   });
 });
+
+describe('flush failure tracking (loud, rate-limited alerts)', () => {
+  let flushStateFile;
+
+  beforeEach(() => {
+    flushStateFile = path.join(os.tmpdir(), `agent-flush-test-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  });
+
+  afterEach(() => {
+    if (fs.existsSync(flushStateFile)) fs.unlinkSync(flushStateFile);
+    const sidecar = `${flushStateFile}.flush-failures`;
+    if (fs.existsSync(sidecar)) fs.unlinkSync(sidecar);
+  });
+
+  it('tracks consecutive failures and stays silent below the threshold', () => {
+    const sm = new StateManager({ stateFile: flushStateFile });
+    sm.recordFlushFailure(new Error('boom'));
+    expect(sm.getFlushFailureInfo().consecutiveFailures).toBe(1);
+    expect(sm.shouldFlushAlert()).toBe(false);
+  });
+
+  it('reports shouldFlushAlert at the threshold', () => {
+    const sm = new StateManager({ stateFile: flushStateFile });
+    for (let i = 0; i < 3; i++) sm.recordFlushFailure(new Error('boom'));
+    expect(sm.getFlushFailureInfo().consecutiveFailures).toBe(3);
+    expect(sm.shouldFlushAlert()).toBe(true);
+  });
+
+  it('does not re-alert until cooldown after marking alert sent', () => {
+    const sm = new StateManager({ stateFile: flushStateFile });
+    for (let i = 0; i < 3; i++) sm.recordFlushFailure(new Error('boom'));
+    expect(sm.shouldFlushAlert()).toBe(true);
+    sm.markFlushAlertSent();
+    expect(sm.shouldFlushAlert()).toBe(false);
+  });
+
+  it('a successful flush resets the consecutive failure count', () => {
+    const sm = new StateManager({ stateFile: flushStateFile });
+    for (let i = 0; i < 3; i++) sm.recordFlushFailure(new Error('boom'));
+    sm.recordFlushSuccess();
+    expect(sm.getFlushFailureInfo().consecutiveFailures).toBe(0);
+    expect(sm.shouldFlushAlert()).toBe(false);
+  });
+});

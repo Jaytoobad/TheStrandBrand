@@ -272,7 +272,8 @@ describe('Gateway handler actions', () => {
           const value = body.value;
           const expectedVersion = body.expectedVersion;
           if (!validateKey(key)) return { status: 400, data: { error: 'Invalid key' } };
-          if (value === undefined || value === null || typeof value !== 'object') return { status: 400, data: { error: 'Invalid value' } };
+          // value jsonb NOT NULL accepts any non-null JSON; only undefined/null are rejected.
+          if (value === undefined || value === null) return { status: 400, data: { error: 'Invalid value' } };
           if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion) || expectedVersion < 0) return { status: 400, data: { error: 'Invalid expectedVersion' } };
           const { data, error } = await fakeSupabase.rpc('site_agent_upsert_kv', {
             p_key: key,
@@ -451,10 +452,30 @@ describe('Gateway handler actions', () => {
       expect(res.data.error).toBe('Invalid key');
     });
 
-    it('returns 400 for invalid value', async () => {
-      const res = await handleRequest('kv_upsert', { key: 'test', value: 'not-an-object', expectedVersion: 0 }, GATEWAY_TOKEN);
+    it('returns 400 for null value (jsonb column is NOT NULL)', async () => {
+      const res = await handleRequest('kv_upsert', { key: 'test', value: null, expectedVersion: 0 }, GATEWAY_TOKEN);
       expect(res.status).toBe(400);
       expect(res.data.error).toBe('Invalid value');
+    });
+
+    it('returns 400 for undefined value', async () => {
+      const res = await handleRequest('kv_upsert', { key: 'test', value: undefined, expectedVersion: 0 }, GATEWAY_TOKEN);
+      expect(res.status).toBe(400);
+      expect(res.data.error).toBe('Invalid value');
+    });
+
+    it('accepts scalar JSON values (string/number/boolean) for kv_upsert', async () => {
+      const scalarCases = [
+        { key: 'scalarStr', value: '2026-10-19T00:00:00Z' },
+        { key: 'scalarNum', value: 7 },
+        { key: 'scalarBool', value: true },
+      ];
+      for (const c of scalarCases) {
+        const res = await handleRequest('kv_upsert', { ...c, expectedVersion: 0 }, GATEWAY_TOKEN);
+        expect(res.status).toBe(200);
+        expect(res.data.version).toBe(1);
+        expect(fakeSupabase.kvRows.get(c.key).value).toBe(c.value);
+      }
     });
 
     it('returns 400 for invalid expectedVersion', async () => {

@@ -116,7 +116,11 @@ Deno.serve(async (req) => {
         const value = body.value;
         const expectedVersion = body.expectedVersion;
         if (!validateKey(key)) return badRequest('Invalid key');
-        if (value === undefined || value === null || typeof value !== 'object') return badRequest('Invalid value');
+        // value jsonb (NOT NULL) accepts any non-null JSON: objects, arrays,
+        // strings, numbers, booleans. Only undefined/null are rejected so the
+        // NOT NULL column constraint is never violated. A scalar such as the
+        // agent's lastCleanup timestamp is therefore a valid payload.
+        if (value === undefined || value === null) return badRequest('Invalid value');
         if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion) || expectedVersion < 0) return badRequest('Invalid expectedVersion');
         const { data, error } = await supabase.rpc('site_agent_upsert_kv', {
           p_key: key,
