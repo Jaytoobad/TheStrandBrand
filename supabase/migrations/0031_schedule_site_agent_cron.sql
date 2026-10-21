@@ -32,15 +32,20 @@ select cron.unschedule(jobid) from cron.job where jobname = 'site-agent-trigger'
 -- The bearer token is the project's CRON_SECRET, the same value the
 -- ai-error-triage function checks (see migration 0024, which uses the same
 -- pattern for the same reason).
+--
+-- net.http_post(url, body, params, headers): the Authorization header is the
+-- FOURTH argument. Passing it as the second argument sends it as the request
+-- body, and the function then answers 401.
 select cron.schedule(
   'site-agent-trigger',
   '*/30 * * * *',
   $$select net.http_post(
     'https://orsipouxwpxowsgzgjxf.functions.supabase.co/functions/v1/site-agent-trigger',
+    '{}'::jsonb,
+    '{}'::jsonb,
     jsonb_build_object(
       'Authorization', 'Bearer ai-triage-cron-2026',
       'Content-Type', 'application/json'
-    ),
-    '{}'::jsonb
+    )
   )$$
 );
