@@ -1,0 +1,18 @@
+# Cloudflare Workers configuration.
+#
+# The site is a Vite single-page app, so the worker serves the built assets
+# from ./dist. Build first: `npm run build`.
+#
+# `not_found_handling = "single-page-application"` makes unknown paths fall
+# back to index.html, the same as the rewrite in vercel.json, so client-side
+# routes (for example /product/xyz) keep working.
+#
+# The production domain thestrandbrand.com is served by Vercel; this worker
+# is the Cloudflare Workers copy of the same build.
+
+name = "thestrandbrand"
+compatibility_date = "2026-01-15"
+
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"

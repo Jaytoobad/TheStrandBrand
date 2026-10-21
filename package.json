@@ -8,7 +8,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "link-guest-orders": "node scripts/link-guest-orders.mjs"
+    "link-guest-orders": "node scripts/link-guest-orders.mjs",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "engines": {
+    "node": ">=20.19.0"
   },
   "dependencies": {
     "@posthog/react": "^1.11.1",
