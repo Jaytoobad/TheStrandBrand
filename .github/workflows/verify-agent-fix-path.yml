@@ -1,0 +1,79 @@
+# Manual check: can the site agent actually push a fix branch and open a
+# pull request? This exercises exactly the two things the agent's fix path
+# needs from the environment (a DEPLOY_TOKEN-authenticated push, and the
+# Pull Request API call) and then cleans up after itself: the pull request is
+# closed and the branch deleted.
+#
+# Owner: Actions -> "Verify Agent Fix Path" -> Run workflow.
+name: Verify Agent Fix Path
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          # Same as the agent workflow: the read-only job token must not be
+          # sent, so DEPLOY_TOKEN is the only credential.
+          persist-credentials: false
+
+      - name: Verify push + pull request
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          set -uo pipefail
+          if [ -z "$DEPLOY_TOKEN" ]; then
+            echo "::error::DEPLOY_TOKEN is not set - the agent cannot open fix pull requests"
+            exit 1
+          fi
+
+          BRANCH="verify/agent-fix-path-${GITHUB_RUN_ID}"
+          echo "Test branch: $BRANCH"
+
+          git remote set-url origin "https://x-access-token:$DEPLOY_TOKEN@github.com/${{ github.repository }}.git"
+          git config user.name "site-agent-verify"
+          git config user.email "site-agent-verify@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          echo "verification $(date -u +%FT%TZ)" > agent-fix-path-verification.txt
+          git add -A
+          git commit -m "chore: verify the agent can push a fix branch"
+          if ! git push origin "$BRANCH"; then
+            echo "::error::PUSH FAILED - DEPLOY_TOKEN is missing Contents: Read and write"
+            exit 1
+          fi
+          echo "PUSH OK"
+
+          PR_JSON=$(curl -sS -X POST \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls" \
+            -d "$(jq -n --arg t "chore: verify the agent can open a fix pull request" --arg h "$BRANCH" --arg b "main" '{title:$t, body:"Automatic verification of the site agent fix path. This pull request is closed and the branch deleted immediately by the check that created it.", head:$h, base:$b}')")
+          PR_URL=$(echo "$PR_JSON" | jq -r '.html_url // empty')
+          if [ -z "$PR_URL" ]; then
+            echo "::error::PULL REQUEST FAILED - DEPLOY_TOKEN is missing Pull requests: Read and write"
+            echo "$PR_JSON" | jq -r '.message // .' | head -c 400
+            echo ""
+            git push origin --delete "$BRANCH" > /dev/null 2>&1 || true
+            exit 1
+          fi
+          echo "PULL REQUEST OK: $PR_URL"
+
+          PR_NUMBER=$(echo "$PR_URL" | sed 's#.*/pull/##')
+          curl -sS -X PATCH \
+            -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER" \
+            -d '{"state":"closed"}' > /dev/null
+          git push origin --delete "$BRANCH" > /dev/null 2>&1 || true
+          echo "CLEANUP OK - pull request closed, branch deleted"
+          echo "RESULT: the agent can push a fix branch and open a fix pull request"
