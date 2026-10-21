@@ -649,6 +649,9 @@
   so an external scheduler (Supabase pg_cron, an uptime robot) can drive the same agent at
   a chosen cadence, with the same guard. No external scheduler is configured — that needs an
   account and a secret, so it is the owner's call.
+- Verified: a `repository_dispatch` event (type `agent-run`) started run 72, which finished
+  green — 5/5 health checks passed, 0 critical failures, 0 new incidents, no flush errors.
+  So an external scheduler can drive the agent today with one HTTP call.
 - Still unexercised: the Vercel rollback path (a real rollback moves the live site) and the
   Gemini-written patch (the PR body is a diagnosis document plus a placeholder test).
 - No Edge Function or `src/` change, so nothing was deployed. The live site still serves the
