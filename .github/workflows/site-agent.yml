@@ -83,6 +83,10 @@ jobs:
           MAX_FIX_ATTEMPTS: ${{ vars.MAX_FIX_ATTEMPTS }}
           SITE_URL: ${{ vars.SITE_URL }}
 
+          # State flush (gateway). Unset => built-in defaults (3 failures, 24h).
+          AGENT_FLUSH_FAILURE_THRESHOLD: ${{ vars.AGENT_FLUSH_FAILURE_THRESHOLD }}
+          AGENT_FLUSH_ALERT_COOLDOWN_MS: ${{ vars.AGENT_FLUSH_ALERT_COOLDOWN_MS }}
+
           # SMS (SasuSync). Unset key => dry-run adapter => nothing is sent.
           SMS_PROVIDER: ${{ vars.SMS_PROVIDER }}
           SASUSYNC_API_KEY: ${{ secrets.SASUSYNC_API_KEY }}
