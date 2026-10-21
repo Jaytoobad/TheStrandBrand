@@ -36,7 +36,10 @@ export const CONFIG = {
 
   // SMS configuration
   sms: {
-    provider: 'sasusync', // 'sasusync' | 'dry-run'
+    // 'sasusync' (real messages) or 'dry-run' (logged only). The variable is
+    // honoured so a drill or a missing key can force dry-run. When the key is
+    // absent the adapter falls back to dry-run, so nothing is ever sent.
+    provider: String(process.env.SMS_PROVIDER || 'sasusync').trim().toLowerCase(),
     apiKey: process.env.SASUSYNC_API_KEY || '',
     senderId: process.env.SASUSYNC_SENDER_ID || 'StrandBrand',
     baseUrl: 'https://sms.sasusync.com/api/v1',

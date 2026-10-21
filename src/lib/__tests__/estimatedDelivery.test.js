@@ -133,6 +133,8 @@ describe('estimatedDelivery', () => {
     // addCalendarDays uses setUTCDate/getUTCDate, so the *instant* it returns
     // depends only on the input, never on the process timezone. Prove it by
     // running the same arithmetic under several TZ offsets.
+    // Four child processes: slow on a cold or busy machine, so this test gets
+    // its own timeout instead of the 5s default.
     it('returns the same instant regardless of the process timezone', async () => {
       const { execFile } = await import('node:child_process');
       const { promisify } = await import('node:util');
@@ -144,11 +146,12 @@ describe('estimatedDelivery', () => {
         console.log(JSON.stringify({ d: r.getUTCDate(), m: r.getUTCMonth(), y: r.getUTCFullYear(), ts: r.toISOString() }));
       `;
       const zones = ['UTC', 'America/New_York', 'Asia/Tokyo', 'Pacific/Kiritimati'];
-      const results = [];
-      for (const tz of zones) {
+      // Spawned in parallel: one slow child would otherwise serialise into
+      // four times the wait.
+      const results = await Promise.all(zones.map(async (tz) => {
         const { stdout } = await run(process.execPath, ['-e', code], { env: { ...process.env, TZ: tz } });
-        results.push(JSON.parse(stdout.trim()));
-      }
+        return JSON.parse(stdout.trim());
+      }));
       const first = results[0];
       for (const r of results) {
         expect(r.ts).toBe(first.ts);
@@ -156,6 +159,6 @@ describe('estimatedDelivery', () => {
         expect(r.m).toBe(first.m);
         expect(r.y).toBe(first.y);
       }
-    });
+    }, 60000);
   });
 });

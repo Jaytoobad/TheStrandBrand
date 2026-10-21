@@ -1,0 +1,109 @@
+# Manual drill: can the agent actually fix an issue, end to end?
+#
+# It runs the REAL agent (site-agent/index.js) against a local stub site
+# where exactly one health check fails, so the agent detects an incident,
+# analyses it, pushes a fix branch and opens a pull request with its own
+# DEPLOY_TOKEN.
+#
+# Nothing outside this repository is touched:
+#   - no SasuSync key, no Brevo key, no admin phone  => no SMS, no email
+#   - no Vercel token                               => a rollback can never run
+#   - no Supabase or gateway credentials            => no production state
+# The pull request and the branch it created are closed and deleted at the end.
+#
+# Owner: Actions -> "Verify Agent Fix Loop" -> Run workflow.
+name: Verify Agent Fix Loop
+
+on:
+  workflow_dispatch:
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Configure git remote for fix pull requests
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          if [ -z "$DEPLOY_TOKEN" ]; then
+            echo "::error::DEPLOY_TOKEN is not set - the agent cannot open fix pull requests"
+            exit 1
+          fi
+          git remote set-url origin "https://x-access-token:$DEPLOY_TOKEN@github.com/${{ github.repository }}.git"
+          git config user.name "site-agent-drill"
+          git config user.email "site-agent-drill@users.noreply.github.com"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run the agent against a site with one broken page
+        env:
+          SITE_AGENT_ENABLED: 'true'
+          AUTO_FIX_ENABLED: 'true'
+          AUTO_FIX_PROTECTED_AREAS: 'false'
+          SITE_URL: 'http://127.0.0.1:8099'
+          INCIDENT_CONFIRMATION_THRESHOLD: '1'
+          MAX_FIX_ATTEMPTS: '1'
+          # Dry-run everything that could reach a human.
+          SMS_PROVIDER: 'dry-run'
+          EMAIL_DRY_RUN: 'true'
+          # Git, for the fix branch and the pull request.
+          GIT_REPO_URL: 'https://github.com/${{ github.repository }}.git'
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          set -uo pipefail
+          node site-agent/drill/failing-site.mjs &
+          STUB_PID=$!
+          trap "kill $STUB_PID 2>/dev/null || true" EXIT
+          sleep 2
+          node site-agent/index.js 2>&1 | tee "$RUNNER_TEMP/agent-run.log"
+          echo "--- agent run finished ---"
+
+      - name: Check the agent opened a fix pull request
+        id: pr
+        if: always()
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          set -uo pipefail
+          PR_URL=$(grep -oE 'https://github.com/[^ ]+/pull/[0-9]+' "$RUNNER_TEMP/agent-run.log" | head -1 || true)
+          if [ -z "$PR_URL" ]; then
+            echo "::error::The agent did not open a pull request. Agent log tail:"
+            grep -E "Handling new incident|Handling|Pull request|action|rror" "$RUNNER_TEMP/agent-run.log" | tail -40 || true
+            exit 1
+          fi
+          echo "PR_URL=$PR_URL" >> "$GITHUB_OUTPUT"
+          echo "Pull request opened by the agent: $PR_URL"
+
+      - name: Close the pull request and delete the branch
+        if: always()
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          PR_URL: ${{ steps.pr.outputs.PR_URL }}
+        run: |
+          set -uo pipefail
+          if [ -z "${PR_URL:-}" ]; then
+            echo "No pull request to clean up."
+            exit 0
+          fi
+          PR_NUMBER=$(echo "$PR_URL" | sed 's#.*/pull/##')
+          BRANCH=$(curl -sS -H "Authorization: Bearer $DEPLOY_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER" | jq -r '.head.ref')
+          curl -sS -X PATCH -H "Authorization: Bearer $DEPLOY_TOKEN" -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER" \
+            -d '{"state":"closed"}' > /dev/null
+          git push origin --delete "$BRANCH" > /dev/null 2>&1 || true
+          echo "CLEANUP OK - pull request #$PR_NUMBER closed, branch $BRANCH deleted"
