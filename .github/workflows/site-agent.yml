@@ -39,6 +39,18 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v4
+        with:
+          # The job token is read-only (contents: read), so the agent's
+          # `git push origin fix/incident-<id>` could never succeed with it.
+          # Turn off the automatic credential so the DEPLOY_TOKEN below is the
+          # only credential, instead of both being sent.
+          persist-credentials: false
+
+      - name: Configure git remote for fix pull requests
+        # Only needed when the agent may open a fix PR. Skipped (and the
+        # plain read-only remote is left in place) until DEPLOY_TOKEN exists.
+        if: ${{ secrets.DEPLOY_TOKEN != '' }}
+        run: git remote set-url origin "https://x-access-token:${{ secrets.DEPLOY_TOKEN }}@github.com/${{ github.repository }}.git"
 
       - name: Set up Node
         uses: actions/setup-node@v4
