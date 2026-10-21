@@ -118,6 +118,28 @@ and `0XXXXXXXXX` automatically and rejects anything else.
   redacted before anything is sent to Gemini. Tests prove
   the request body never contains raw PII.
 
+## How often it runs
+
+The workflow has a `*/5` cron, but **GitHub's scheduler is not on time for
+this repository**: observed scheduled runs are every 2–6 hours, not every
+5 minutes. Every scheduled run succeeds; only the cadence is wrong. Worst
+case, a site outage can go unnoticed for several hours.
+
+For a tighter cadence, trigger the same workflow from an external scheduler
+(Supabase `pg_cron`, an uptime robot, any cron service). The workflow also
+accepts a `repository_dispatch` event with the type `agent-run`:
+
+```
+POST https://api.github.com/repos/Jaytoobad/TheStrandBrand/dispatches
+Authorization: Bearer <token with repo scope>
+Content-Type: application/json
+
+{"event_type": "agent-run"}
+```
+
+The same `SITE_AGENT_ENABLED` guard and the same agent apply, so a
+dispatch does nothing while the agent is off.
+
 ## Drills (no production impact)
 
 | Workflow | What it proves |

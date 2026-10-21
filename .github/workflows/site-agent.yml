@@ -19,6 +19,11 @@ on:
     # Every 5 minutes. GitHub may delay scheduled runs under load.
     - cron: '*/5 * * * *'
   workflow_dispatch:
+  # Extra trigger for an external scheduler (Supabase cron, uptime robot).
+  # GitHub's own scheduler is not reliable for this repo: scheduled runs are
+  # observed every 2-6 hours, not every 5 minutes. Same guard, same agent.
+  repository_dispatch:
+    types: [agent-run]
 
 jobs:
   agent:

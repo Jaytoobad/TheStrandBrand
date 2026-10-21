@@ -629,3 +629,29 @@
   section listing the two manual workflows and what each one proves.
 - `npm run build` passes. `npx vitest run` 394/394 pass (24 files).
 - NEEDS OWNER: none. No migration, payment, auth or production-data change.
+
+## Phase 19: Fix path drilled end to end — DONE
+- Ran the new `Verify Agent Fix Path` workflow (run 1, success, 21 Oct 19:45Z). Log:
+  `PUSH OK` -> `PULL REQUEST OK: .../pull/4` -> `CLEANUP OK - pull request closed, branch
+  deleted`. So `DEPLOY_TOKEN` really carries Contents: write and Pull requests: write, and the
+  agent's branch+PR path works with the owner's token. The throwaway PR #4 is closed and the
+  branch `verify/agent-fix-path-39664368004` is deleted; production was not touched.
+- Ran the agent workflow manually after the change (run 71, success): health check 5/5 passed,
+  0 critical failures, summary healthy, 0 new incidents, no flush errors. The two new
+  variables are now visible in the run log (`AGENT_FLUSH_FAILURE_THRESHOLD`,
+  `AGENT_FLUSH_ALERT_COOLDOWN_MS`), empty because they are unset, so the in-code defaults
+  (3 failures / 24h silence) still apply.
+- Finding (operational, not a code bug): GitHub's scheduler does not run this repo's `*/5`
+  cron on time. Observed scheduled runs on 21 Oct: 01:55, 07:09, 12:56, 17:56 — every 2-6
+  hours, not every 5 minutes. Every scheduled run succeeded; only the cadence is wrong.
+  Worst case is roughly six hours between incident detections.
+  Mitigation added: the workflow now also accepts `repository_dispatch` (type `agent-run`),
+  so an external scheduler (Supabase pg_cron, an uptime robot) can drive the same agent at
+  a chosen cadence, with the same guard. No external scheduler is configured — that needs an
+  account and a secret, so it is the owner's call.
+- Still unexercised: the Vercel rollback path (a real rollback moves the live site) and the
+  Gemini-written patch (the PR body is a diagnosis document plus a placeholder test).
+- No Edge Function or `src/` change, so nothing was deployed. The live site still serves the
+  current main. Local asset hashes differ from production only because the Windows checkout
+  uses CRLF (`core.autocrlf=true`) while Vercel's Linux checkout uses LF.
+- NEEDS OWNER: optional — an external scheduler if detection latency matters (see above).
