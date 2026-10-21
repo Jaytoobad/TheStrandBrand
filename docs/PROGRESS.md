@@ -545,7 +545,17 @@
   side effects: OPTIONS -> 405 for both an allowed and a disallowed Origin (the
   function is server-to-server only, it sets no CORS headers), POST without a
   token -> 401, POST with a wrong token -> 401. No state written, no SMS, no
-  email.
+  email. Live deployed source downloaded and confirmed byte-identical to the
+  committed file.
+- Verified in production (21 Oct): the 29 scheduled runs from 16 Oct up to the
+  fix each logged "Failed to flush agent state via gateway: Invalid value";
+  the 9 runs since the fix logged **0** flush errors and **0** "Invalid value".
+  `site_agent_kv` now holds `lastCleanup` with value type `string` at version 9
+  — it could never be written before the fix, and 9 is exactly one write per
+  post-fix run. `site_agent_incidents` is still empty because the site is
+  healthy (5/5 checks pass), so the incident write path has not been exercised
+  yet; watch the first real incident.
+- Branch `fix/agent-state-flush` pushed to origin as well as merged to main.
 - Dev dependencies only: vitest 3.2.7 -> 5.0.5 (fixes the @vitest/mocker
   moderate + tinypool critical x2 advisories) and vite 8.3.0 -> 8.3.4 (high,
   launch-editor). Verified vitest 3 and vitest 5 run the identical 384 tests
