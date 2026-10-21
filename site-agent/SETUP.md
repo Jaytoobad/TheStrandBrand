@@ -120,31 +120,38 @@ and `0XXXXXXXXX` automatically and rejects anything else.
 
 ## How often it runs
 
-The workflow has a `*/5` cron, but **GitHub's scheduler is not on time for
-this repository**: observed scheduled runs are every 2–6 hours, not every
-5 minutes. Every scheduled run succeeds; only the cadence is wrong. Worst
-case, a site outage can go unnoticed for several hours.
+**Every 30 minutes, driven by Supabase.** Supabase's `pg_cron` calls the
+`site-agent-trigger` Edge Function, which dispatches a `repository_dispatch`
+event that starts the same workflow with the same guard.
 
-For a tighter cadence, trigger the same workflow from an external scheduler
-(Supabase `pg_cron`, an uptime robot, any cron service). The workflow also
-accepts a `repository_dispatch` event with the type `agent-run`:
+GitHub's own scheduler is not on time for this repository: the workflow's
+`7 */3 * * *` cron lands every 2–6 hours, not every 3. That is why the
+database drives the real cadence. The GitHub cron is only a backup.
+
+To trigger a run by hand, call the trigger function yourself (it needs the
+project's `CRON_SECRET`), or use **Actions → Site Reliability Agent → Run
+workflow**:
 
 ```
-POST https://api.github.com/repos/Jaytoobad/TheStrandBrand/dispatches
-Authorization: Bearer <token with repo scope>
+POST https://orsipouxwpxowsgzgjxf.functions.supabase.co/functions/v1/site-agent-trigger
+Authorization: Bearer <CRON_SECRET>
 Content-Type: application/json
-
-{"event_type": "agent-run"}
 ```
 
-The same `SITE_AGENT_ENABLED` guard and the same agent apply, so a
-dispatch does nothing while the agent is off.
+The GitHub token the function uses lives in the Supabase secret
+`GITHUB_DISPATCH_TOKEN`. It only needs to be able to dispatch events on this
+repository. To replace it with a repository-scoped token:
+
+```
+supabase secrets set GITHUB_DISPATCH_TOKEN=<new value>
+```
 
 ## Drills (no production impact)
 
 | Workflow | What it proves |
 | --- | --- |
 | `Verify Agent Fix Path` (Actions → Run workflow) | `DEPLOY_TOKEN` can push a branch and open a pull request. It opens a throwaway PR, closes it and deletes the branch. Touches nothing in production. |
+| `Verify Agent Fix Loop` (Actions → Run workflow) | The whole loop: the real agent runs against a local site with one broken page, detects the incident, analyses it, pushes `fix/incident-<id>` and opens the fix pull request. The drill then closes the PR and deletes the branch. No SMS, no email, no rollback, no production state. |
 | `Site Reliability Agent` (Actions → Run workflow) | One real agent run: health checks, incident detection, state flush. Read-only against production. |
 
 ## Run it locally (dry-run)

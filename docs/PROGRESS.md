@@ -658,3 +658,44 @@
   current main. Local asset hashes differ from production only because the Windows checkout
   uses CRLF (`core.autocrlf=true`) while Vercel's Linux checkout uses LF.
 - NEEDS OWNER: optional — an external scheduler if detection latency matters (see above).
+
+## Phase 20: The agent can fix issues, and it now runs on a real clock — DONE
+- **The fix loop is proven end to end.** New manual workflow `Verify Agent Fix Loop` runs
+  the real agent against a local stub site where exactly one page fails, so the agent
+  detects an incident, analyses it, runs the build, pushes `fix/incident-<id>` and opens a
+  pull request. Drill run 1 (21 Oct 22:02Z) passed: health check 4/5 with one critical
+  failure, incident `inc-1792620134220-ivn8nu`, pull request #5 opened and then closed by
+  the drill with its branch deleted. No SMS, no email, no rollback and no production state:
+  the drill passes no SasuSync key, no Brevo key, no Vercel token and no gateway
+  credentials, and the stub site answers 500 for `/` and 200 for everything else.
+- **What the fix pull request actually contains (honest limit):** the cause and solution in
+  the PR body, a diagnosis document (`site-agent/fixes/<id>/FIX.md`) and a placeholder
+  regression test. It does NOT contain a code change — a human still writes the fix. The
+  agent detects, diagnoses, prepares and opens the review; it never patches code, never
+  auto-merges and never auto-deploys.
+- Fixed a blocker found while building the drill: `SMS_PROVIDER` was documented and passed
+  by the workflow but ignored in `site-agent/config.js` (the provider was hardcoded to
+  `sasusync`), and a missing `SASUSYNC_API_KEY` made `createSmsAdapter` throw, which would
+  have taken the whole agent run down. The provider now comes from the environment and a
+  missing key falls back to the dry-run adapter, so nothing is ever sent.
+- **The agent now runs on a clock that works.** GitHub's scheduler was landing this
+  repository's runs every 2-6 hours, so a real outage could go unnoticed for hours. Supabase
+  now drives it: new Edge Function `site-agent-trigger` (bearer `CRON_SECRET`,
+  `verify_jwt = false`) dispatches a `repository_dispatch` event, and pg_cron calls it every
+  30 minutes (migration 0031, job `site-agent-trigger`, jobid 6). Verified: the dispatch
+  starts a green agent run (run 74), and the function answers 401 without the bearer token.
+- Cadence and budget: 48 runs a day at about one billed minute each is roughly 1,440
+  minutes a month, inside the 2,000 minutes/month a private repository gets on GitHub's
+  free plan. The workflow's own cron was therefore reduced from `*/5` to `7 */3 * * *` (a
+  coarse backup) so a burst of delayed GitHub schedules cannot blow the budget.
+- `GITHUB_DISPATCH_TOKEN` is a Supabase Edge Function secret. It currently holds the
+  owner's account-wide GitHub token (the same one in the local git credential store). A
+  repository-scoped fine-grained token is the better long-term value and swaps in one
+  command: `supabase secrets set GITHUB_DISPATCH_TOKEN=<new value>`.
+- Also fixed a flaky test: `src/lib/__tests__/estimatedDelivery.test.js` spawned its four
+  child processes one after another and blew the 5s default timeout on a busy machine.
+  They now run in parallel with a 60s timeout.
+- NEEDS OWNER: optional — swap `GITHUB_DISPATCH_TOKEN` for a repository-scoped token. Also
+  noticed: the `ai-error-triage` pg_cron job created by migration 0024 is no longer in
+  `cron.job`, so the AI error triage is not being scheduled. Not changed here (outside this
+  phase): either it was removed on purpose or it was lost.

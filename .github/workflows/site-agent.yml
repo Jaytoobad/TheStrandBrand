@@ -16,8 +16,13 @@ name: Site Reliability Agent
 
 on:
   schedule:
-    # Every 5 minutes. GitHub may delay scheduled runs under load.
-    - cron: '*/5 * * * *'
+    # Backup trigger only. The real cadence is Supabase's pg_cron, which
+    # dispatches a repository_dispatch event every 30 minutes (migration
+    # 0031). GitHub's scheduler is not on time for this repository - scheduled
+    # runs land every 2-6 hours - so this stays coarse on purpose: GitHub
+    # Actions minutes are limited (2,000/month on the free plan for a private
+    # repository) and 48 runs a day are already scheduled from the database.
+    - cron: '7 */3 * * *'
   workflow_dispatch:
   # Extra trigger for an external scheduler (Supabase cron, uptime robot).
   # GitHub's own scheduler is not reliable for this repo: scheduled runs are
