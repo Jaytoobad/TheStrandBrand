@@ -565,3 +565,43 @@
   Vercel auto-deploys.
 - NEEDS OWNER: none. No migration, secret, payment, auth or production-data
   change.
+
+## Phase 17: Agent fix path armed — DONE
+- The agent was already monitoring and alerting for real (SMS to both admin
+  numbers via SasuSync + email via Brevo), but it stopped at "needs-approval":
+  `AUTO_FIX_ENABLED` was not set and `DEPLOY_TOKEN` did not exist, so the
+  fix path could never run.
+- Two blockers found and fixed in code (branch `fix/agent-fix-pr-auth`):
+  - `.github/workflows/site-agent.yml`: the job token is read-only
+    (`permissions: contents: read`), so the agent's
+    `git push origin fix/incident-<id>` would have failed with 403 even once
+    DEPLOY_TOKEN existed — DEPLOY_TOKEN was only ever used for the Pull
+    Request API call, never for the push. The checkout now uses
+    `persist-credentials: false` and a new step points the remote at
+    DEPLOY_TOKEN, applied only when that secret is present.
+    NOTE: the first attempt used `secrets` in a step-level `if`, which GitHub
+    rejects ("Unrecognized named-value: 'secrets'"). Two scheduled runs failed
+    at 18:24 on 21 Oct before it was corrected to a shell check; the manual
+    re-run at 18:26 and again at 19:06 were green.
+  - `site-agent/config.js`: CONFIG had two `vercel:` blocks and the second
+    overrode the first, dropping `rollbackWindowMinutes`, so
+    `VERCEL_ROLLBACK_WINDOW_MINUTES` was silently ignored (a `|| 60` fallback
+    in fix-engine.js hid it). Regression tests added to
+    `site-agent/tests/config.test.js`.
+- Owner (21 Oct) set: variable `AUTO_FIX_ENABLED=true`, variable
+  `AI_ENABLED=true`, secret `DEPLOY_TOKEN`, secret `GEMINI_API_KEY`. Verified
+  present by name only. The manual run at 19:06 logged "git remote configured
+  for fix pull requests" and 5/5 health checks passed, so the push and Pull
+  Request path is now armed.
+- `npm run build` passes. `npx vitest run` 394/394 pass (24 files).
+- Still unexercised end to end: the branch push + Pull Request path and the
+  Vercel rollback path. Both need a real incident, or a deliberate drill that
+  is allowed to touch production (a "rollback" outcome really would roll back
+  the live site) — the owner's call, not an agent's.
+- Known limits of the current fix path (unchanged by this phase): the code-fix
+  PR contains a diagnosis document (`FIX.md`) and a placeholder regression
+  test, not a finished patch; a human still writes the fix. `failover`,
+  `feature-flag` and `fix-config` are not implemented. `main` has no branch
+  protection (free plan), so "a human reviews the PR" is a process rule, not
+  a technical one — repo auto-merge is off.
+- NEEDS OWNER: none. No migration, payment, auth or production-data change.
