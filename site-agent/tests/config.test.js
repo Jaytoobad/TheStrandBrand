@@ -57,3 +57,34 @@ describe('site-agent config kill switches', () => {
     expect(CONFIG.ai.enabled).toBe(false);
   });
 });
+
+describe('vercel rollback window', () => {
+  const saved = process.env.VERCEL_ROLLBACK_WINDOW_MINUTES;
+
+  afterEach(() => {
+    if (saved === undefined) delete process.env.VERCEL_ROLLBACK_WINDOW_MINUTES;
+    else process.env.VERCEL_ROLLBACK_WINDOW_MINUTES = saved;
+    vi.resetModules();
+  });
+
+  it('defaults to 60 minutes', async () => {
+    delete process.env.VERCEL_ROLLBACK_WINDOW_MINUTES;
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.vercel.rollbackWindowMinutes).toBe(60);
+  });
+
+  it('honours VERCEL_ROLLBACK_WINDOW_MINUTES', async () => {
+    process.env.VERCEL_ROLLBACK_WINDOW_MINUTES = '120';
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.vercel.rollbackWindowMinutes).toBe(120);
+  });
+
+  it('keeps the Vercel token/project fields on the same object', async () => {
+    process.env.VERCEL_TOKEN = 'test-token';
+    process.env.VERCEL_PROJECT_ID = 'test-project';
+    const { CONFIG } = await loadConfig();
+    expect(CONFIG.vercel.token).toBe('test-token');
+    expect(CONFIG.vercel.projectId).toBe('test-project');
+    expect(CONFIG.vercel.rollbackWindowMinutes).toBeTypeOf('number');
+  });
+});

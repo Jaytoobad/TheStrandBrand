@@ -83,13 +83,6 @@ export const CONFIG = {
     rollbackToken: process.env.ROLLBACK_TOKEN || '',
   },
 
-  // Vercel configuration for rollback
-  vercel: {
-    token: process.env.VERCEL_TOKEN || '',
-    projectId: process.env.VERCEL_PROJECT_ID || '',
-    orgId: process.env.VERCEL_ORG_ID || '',
-  },
-
   // AI configuration (root cause analysis). OFF by default:
   // AI_ENABLED must be 'true' AND an API key must be present.
   ai: {
