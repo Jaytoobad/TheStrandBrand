@@ -518,3 +518,40 @@
   appendix added.
 - NEEDS OWNER: none. Migrations applied; no secret/login/payment/production-data
   change.
+
+## Phase 16: Site agent state flush ("Invalid value") — DONE
+- Root cause: the agent stores `lastCleanup` as an ISO-date **string**, but
+  `site-agent-gateway`'s `kv_upsert` action rejected every non-object value with
+  HTTP 400 "Invalid value". The flush wrote `failureCounts`, `dailyCounters` and
+  `rollbacks`, then aborted at `lastCleanup`, so **incident rows were never
+  persisted** and `dirty` stayed true: every run re-logged the error and
+  incidents were re-detected from scratch (dedupe broken).
+- Fix: `supabase/functions/site-agent-gateway/index.ts` `kv_upsert` now accepts
+  any non-null JSON value, matching `site_agent_kv.value jsonb NOT NULL` and the
+  `site_agent_upsert_kv(p_value jsonb)` RPC. Only `undefined`/`null` are still
+  rejected so the NOT NULL constraint is never violated. No migration change.
+- A failed flush is now loud: the consecutive failure count and last alert time
+  are persisted to a sidecar file (`<stateFile>.flush-failures` — each Actions
+  run is a fresh process, so an in-memory counter would reset every run), a
+  successful flush resets the count, and after 3 consecutive failures the agent
+  emails the admin — rate-limited to once per 24h
+  (`AGENT_FLUSH_FAILURE_THRESHOLD`, `AGENT_FLUSH_ALERT_COOLDOWN_MS`).
+- Tests: new failing-first test in `site-agent/tests/state-gateway.test.js`
+  (reproduced "Invalid value"); `gateway-handler.test.js` covers null/undefined
+  -> 400 and scalar string/number/boolean -> 200; `state.test.js` covers the
+  flush-failure threshold, cooldown and reset. `npx vitest run` 384/384 pass
+  (24 files). `npm run build` passes.
+- Deployed Edge Function: `site-agent-gateway` v6 -> v7. Smoke-tested without
+  side effects: OPTIONS -> 405 for both an allowed and a disallowed Origin (the
+  function is server-to-server only, it sets no CORS headers), POST without a
+  token -> 401, POST with a wrong token -> 401. No state written, no SMS, no
+  email.
+- Dev dependencies only: vitest 3.2.7 -> 5.0.5 (fixes the @vitest/mocker
+  moderate + tinypool critical x2 advisories) and vite 8.3.0 -> 8.3.4 (high,
+  launch-editor). Verified vitest 3 and vitest 5 run the identical 384 tests
+  with identical titles. `npm audit` and `npm audit --omit=dev`: 0
+  vulnerabilities. No production dependency or runtime behaviour changed.
+- Branch `fix/agent-state-flush` (2 commits). Merged to main and pushed;
+  Vercel auto-deploys.
+- NEEDS OWNER: none. No migration, secret, payment, auth or production-data
+  change.
