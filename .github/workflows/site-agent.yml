@@ -14,7 +14,7 @@
 # Everything stays off until that is done.
 name: Site Reliability Agent
 
-on:
+'on':
   schedule:
     # Backup trigger only. The real cadence is Supabase's pg_cron, which
     # dispatches a repository_dispatch event every 30 minutes (migration
