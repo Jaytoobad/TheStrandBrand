@@ -8,6 +8,7 @@ import PageLoader from '../../components/PageLoader';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { fetchReviewedProductIds, submitReview } from '../../services/reviews';
+import { REVIEW_MAX_LENGTH, validateReview } from '../../lib/reviewGating';
 import { THUMB_WIDTH, imageFallback, thumbUrl } from '../../lib/imageUrl';
 import { safeExternalUrl } from '../../lib/safeUrl';
 
@@ -185,10 +186,20 @@ function OrderHelp({ orderNumber }) {
 function ReviewForm({ orderId, item, userId, showToast, onSubmitted }) {
   const [rating, setRating] = useState('5');
   const [comment, setComment] = useState('');
+  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
   async function handleSubmit(event) {
     event.preventDefault();
+    // Same rules as the review page, so a review cannot be written here that
+    // would be refused by the database.
+    const found = validateReview({ rating, comment });
+    if (found.comment) {
+      setError(found.comment);
+      document.querySelector('#account-review-comment')?.focus();
+      return;
+    }
+    setError('');
     setSaving(true);
     try {
       await submitReview({
@@ -208,7 +219,7 @@ function ReviewForm({ orderId, item, userId, showToast, onSubmitted }) {
   }
 
   return (
-    <form className="account-order-review-form" onSubmit={handleSubmit}>
+    <form className="account-order-review-form" onSubmit={handleSubmit} noValidate>
       <p className="account-order-review-title">Review {item.product_name}</p>
       <label>
         Rating
@@ -222,8 +233,18 @@ function ReviewForm({ orderId, item, userId, showToast, onSubmitted }) {
       </label>
       <label>
         Review
-        <textarea value={comment} onChange={(event) => setComment(event.target.value)} maxLength={1000} rows={3} placeholder="How does it wear, look and feel?" />
+        <textarea
+          id="account-review-comment"
+          value={comment}
+          onChange={(event) => { setComment(event.target.value); setError(''); }}
+          maxLength={REVIEW_MAX_LENGTH}
+          rows={3}
+          placeholder="How does it wear, look and feel?"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'account-review-error' : undefined}
+        />
       </label>
+      {error && <p className="form-error" id="account-review-error" role="alert">{error}</p>}
       <button className="btn btn-outline btn-sm" type="submit" disabled={saving}>
         {saving ? 'Submitting…' : 'Submit Review'}
       </button>

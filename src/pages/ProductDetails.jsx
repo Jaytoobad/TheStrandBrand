@@ -303,7 +303,7 @@ export default function ProductDetails() {
       <div className="product-reviews">
         <h2>Customer Reviews</h2>
         {reviews.length === 0 ? (
-          <p className="empty-state">No reviews yet. Be the first to leave a review after your order is delivered.</p>
+          <p className="empty-state">No reviews yet. Be the first to leave a review of this wig.</p>
         ) : (
           <div className="reviews-list">
             {reviews.map((r) => (
@@ -321,7 +321,7 @@ export default function ProductDetails() {
           </div>
         )}
         <p className="product-reviews-actions">
-          <Link className="btn btn-outline btn-sm" to={`/reviews?product=${product.slug}#write`}>Review this product</Link>
+          <Link className="btn btn-outline btn-sm" to={`/reviews?product=${encodeURIComponent(product.slug)}#write`}>Review this product</Link>
           <Link className="btn btn-outline btn-sm" to="/reviews">All reviews ({reviews.length})</Link>
         </p>
       </div>

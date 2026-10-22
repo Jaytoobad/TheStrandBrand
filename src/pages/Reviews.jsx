@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { fetchApprovedReviewsPage, fetchReviewableProducts, submitReview } from '../services/reviews';
-import { useAuth } from '../context/AuthContext';
+import { fetchApprovedReviewsPage } from '../services/reviews';
+import WriteReview from '../components/WriteReview';
 import { useToast } from '../context/ToastContext';
 import usePageMeta from '../hooks/usePageMeta';
 
@@ -9,7 +9,6 @@ const RATING_OPTIONS = ['5', '4', '3', '2', '1'];
 
 export default function Reviews() {
   usePageMeta('Customer Reviews', 'Read what TheStrandBrand customers say about their wigs, and leave a review of your own.');
-  const { user } = useAuth();
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
   const [reviews, setReviews] = useState([]);
@@ -44,8 +43,8 @@ export default function Reviews() {
       <header className="reviews-page-header">
         <h1>Customer Reviews</h1>
         <p>
-          Every review here comes from a customer whose order was delivered. Reviews are
-          published after a quick check, so what you read is from a real purchase.
+          Every review here is checked by us before it is published. Reviews from customers who
+          bought the product carry a verified purchase mark.
         </p>
       </header>
 
@@ -112,8 +111,7 @@ export default function Reviews() {
         </ul>
       )}
 
-      <WriteReviewSection
-        user={user}
+      <WriteReview
         showToast={showToast}
         requestedSlug={requestedSlug}
         onSubmitted={() => {
@@ -126,136 +124,4 @@ export default function Reviews() {
       />
     </div>
   );
-}
-
-function WriteReviewSection({ user, showToast, requestedSlug, onSubmitted }) {
-  const [eligible, setEligible] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [selectedKey, setSelectedKey] = useState('');
-  const [rating, setRating] = useState('5');
-  const [comment, setComment] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!user) return undefined;
-    let active = true;
-    setLoading(true);
-    fetchReviewableProducts(user.id)
-      .then((items) => {
-        if (!active) return;
-        setEligible(items);
-        // Deep link from a product page (?product=slug) preselects that product
-        // when the customer is allowed to review it.
-        const requested = requestedSlug
-          ? items.find((item) => item.productSlug === requestedSlug)
-          : null;
-        setSelectedKey(requested ? keyFor(requested) : (items[0] ? keyFor(items[0]) : ''));
-      })
-      .catch(() => { if (active) setEligible([]); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [user, requestedSlug]);
-
-  async function handleSubmit(event) {
-    event.preventDefault();
-    const chosen = eligible.find((item) => keyFor(item) === selectedKey);
-    if (!chosen) return;
-    if (comment.trim().length < 10) {
-      showToast('Please write at least a short sentence about the product.', 'error');
-      return;
-    }
-    setSaving(true);
-    try {
-      await submitReview({
-        productId: chosen.productId,
-        orderId: chosen.orderId,
-        rating: Number(rating),
-        comment: comment.trim(),
-        userId: user.id,
-      });
-      setComment('');
-      setRating('5');
-      // Drop the reviewed item AND move the selection on. Removing the option
-      // while `selectedKey` still pointed at it left the select rendering blank
-      // (React re-applies `value`, finds no match, and the browser sets
-      // selectedIndex to -1), so the next Submit hit `if (!chosen) return` and
-      // did nothing at all — no toast, no error, comment still in the box.
-      // Both updates read `eligible` from this handler rather than from inside a
-      // state updater, which must stay pure (StrictMode double-invokes it).
-      const remaining = eligible.filter((item) => keyFor(item) !== keyFor(chosen));
-      setEligible(remaining);
-      setSelectedKey(
-        remaining.some((item) => keyFor(item) === selectedKey)
-          ? selectedKey
-          : remaining.length ? keyFor(remaining[0]) : '',
-      );
-      showToast('Thank you. Your review was sent for a quick check before it appears.');
-      onSubmitted();
-    } catch (error) {
-      showToast(error?.message || 'Could not submit your review. Please try again.', 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <section id="write" className="reviews-write card" aria-labelledby="reviews-write-title">
-      <h2 id="reviews-write-title">Write a review</h2>
-
-      {!user && (
-        <p className="reviews-write-gate">
-          <Link to="/login">Sign in</Link> to review a product you have ordered. Reviews are
-          only accepted from customers whose order has been delivered.
-        </p>
-      )}
-
-      {user && loading && <p className="empty-state">Checking your delivered orders…</p>}
-
-      {user && !loading && eligible.length === 0 && (
-        <p className="reviews-write-gate">
-          You have no products waiting for a review. Once an order you placed is marked
-          delivered, you can review the items in it here or from the order page.
-        </p>
-      )}
-
-      {user && !loading && eligible.length > 0 && (
-        <form className="reviews-write-form" onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label htmlFor="review-product">Product</label>
-            <select id="review-product" value={selectedKey} onChange={(event) => setSelectedKey(event.target.value)}>
-              {eligible.map((item) => (
-                <option key={keyFor(item)} value={keyFor(item)}>{item.productName}</option>
-              ))}
-            </select>
-          </div>
-          <div className="form-group">
-            <label htmlFor="review-rating">Rating</label>
-            <select id="review-rating" value={rating} onChange={(event) => setRating(event.target.value)}>
-              {RATING_OPTIONS.map((value) => (
-                <option key={value} value={value}>{value} star{value === '1' ? '' : 's'}</option>
-              ))}
-            </select>
-          </div>
-          <div className="form-group">
-            <label htmlFor="review-comment">Your review</label>
-            <textarea
-              id="review-comment"
-              rows={4}
-              maxLength={1000}
-              value={comment}
-              onChange={(event) => setComment(event.target.value)}
-              placeholder="How does it wear, look and feel? How long did the delivery take?"
-            />
-          </div>
-          <button className="btn btn-primary" type="submit" disabled={saving}>
-            {saving ? 'Submitting…' : 'Submit review'}
-          </button>
-        </form>
-      )}
-    </section>
-  );
-}
-
-function keyFor(item) {
-  return `${item.orderId}:${item.productId}`;
 }

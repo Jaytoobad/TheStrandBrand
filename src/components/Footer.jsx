@@ -80,7 +80,7 @@ function FooterReviews() {
         <h4 id="footer-reviews-title" className="footer-reviews-title">What customers say</h4>
         {safeReviews.length === 0 ? (
           <p className="footer-reviews-empty">
-            Delivered orders can be reviewed by their customers. <Link to="/reviews#write">Be the first to review a product</Link>.
+            Customers can review the products they have bought. <Link to="/reviews#write">Be the first to review a product</Link>.
           </p>
         ) : (
           <ul className="footer-reviews-list">

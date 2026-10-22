@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { signIn } from '../services/auth';
+import { resolveLoginDestination } from '../lib/safeUrl';
 import { useToast } from '../context/ToastContext';
  import usePageMeta from '../hooks/usePageMeta';
 import posthog, { canCapturePostHog } from '../lib/posthog';
@@ -56,11 +57,10 @@ export default function Login() {
       // Carry the whole original location, not just its pathname: `from` is set
       // from a location object, so dropping search and hash sent a customer
       // bounced off a deep link with a query string to /account instead of
-      // back where they were going.
-      const from = location.state?.from;
-      const destination = from?.pathname
-        ? `${from.pathname}${from.search || ''}${from.hash || ''}`
-        : '/account';
+      // back where they were going. A ?next= on the URL wins, so a page can
+      // send someone here and have them land back where they started. Both are
+      // checked: only a path on this site is followed.
+      const destination = resolveLoginDestination(location.search, location.state);
       navigate(destination, { replace: true });
     } catch (err) {
       if (canCapturePostHog()) posthog.captureException(err);

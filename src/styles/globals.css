@@ -1036,9 +1036,55 @@ html, body { overflow-x: hidden; }
 .review-card-product { margin-top: auto; font-size: 0.85rem; text-decoration: underline; }
 
 .reviews-write { margin-top: 8px; }
-.reviews-write-gate { margin: 0; }
+.reviews-write-gate { margin: 0; display: grid; gap: 16px; justify-items: start; }
+.reviews-write-gate p { margin: 0; max-width: 56ch; }
 .reviews-write-form { display: grid; gap: 18px; max-width: 560px; }
 .reviews-write-form textarea { width: 100%; }
+.reviews-write-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.reviews-write-notice {
+  margin: 0 0 18px; padding: 12px 14px; border-radius: var(--radius-sm);
+  background: var(--color-wine); color: var(--color-black);
+  max-width: 60ch;
+}
+
+/* Star rating: native radios, so the arrow keys and the screen reader both
+   work the way a customer expects. The input is hidden but still focusable,
+   and the focus ring is drawn on the star next to it. */
+.review-rating { border: 0; padding: 0; margin: 0 0 18px; }
+.review-rating legend {
+  padding: 0; margin-bottom: 8px;
+  font-size: 0.85rem; font-weight: 600; color: var(--color-text-muted);
+}
+.review-stars { display: flex; gap: 2px; }
+.review-star { display: inline-flex; }
+.review-star-input { position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; }
+.review-star-label { display: inline-flex; cursor: pointer; }
+.review-star-mark {
+  font-size: 1.9rem; line-height: 1;
+  color: var(--color-border);
+  transition: color var(--transition-fast);
+}
+.review-star-mark.is-on,
+.review-star-input:checked + .review-star-label .review-star-mark { color: var(--color-gold); }
+.review-star-label:hover .review-star-mark { color: var(--color-gold); }
+.review-star-input:focus-visible + .review-star-label {
+  outline: 2px solid var(--color-primary); outline-offset: 2px; border-radius: var(--radius-sm);
+}
+.review-comment-hint { margin: 6px 0 0; font-size: 0.78rem; color: var(--color-text-muted); }
+.review-form-product { margin: 0 0 14px; font-weight: 600; }
+
+/* A review the customer has already written */
+.review-own { display: grid; gap: 12px; max-width: 560px; }
+.review-own-stars { color: var(--color-gold); letter-spacing: 1px; }
+.review-own-comment { margin: 0; }
+.review-own-meta {
+  margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  font-size: 0.85rem; color: var(--color-text-muted);
+}
+.review-own-actions { display: flex; gap: 12px; }
+.review-badge-verified { background: var(--color-gold); color: var(--color-black); }
+.review-badge-pending { background: var(--color-wine); color: var(--color-black); }
+.review-badge-rejected { background: #e7ddd6; color: var(--color-text-muted); }
 
 /* Footer review strip: a small, honest sample on every page */
 .footer-reviews { border-top: 1px solid rgba(0, 0, 0, 0.08); padding: 32px 0; }

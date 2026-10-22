@@ -727,3 +727,48 @@
 - NEEDS OWNER: optional — the site is now also deployed to Cloudflare Workers (workers.dev).
   The production domain still points at Vercel; pointing it at Workers, or turning the
   Cloudflare project off, is a dashboard decision.
+
+## Phase 22: Review gating (branch feat/review-gating) -- UI DONE, SQL PROPOSED, NOT APPLIED
+- Branch feat/review-gating, branched from main. Nothing pushed, nothing merged, nothing deployed,
+  and no migration applied to Supabase.
+- What reviews are today: the "Write a review" area lives in src/pages/Reviews.jsx (now
+  src/components/WriteReview.jsx). A customer signs in, sees a dropdown of the products in their
+  DELIVERED orders (src/services/reviews.js), picks a star rating from a select, writes at least 10
+  characters, and the row is inserted into public.reviews with user_id and order_id.
+- What the database checks today: RLS reviews_owner_insert (migration 0005) only accepts an insert
+  when auth.uid() = user_id AND order_id points at a DELIVERED order owned by that customer that
+  contains the product. reviews_owner_update does not exist, so a customer cannot edit their own
+  review (only reviews_admin_moderate, for admins). There is no length limit on the comment and no
+  status column: "pending" is only implied by is_approved = false, which the reviews_moderation_guard
+  trigger (migration 0013) forces for anybody who is not an admin. There is no unique rule on
+  (user_id, product_id): migration 0003's index is on (order_id, product_id, user_id), so the same
+  customer can review the same product twice from two orders. Nothing records a verified purchase.
+- The UI now has the four states: signed out (a short note plus a "Sign in to write a review"
+  button), signed in with no review (the form, stars required, comment 10 to 1000 characters,
+  checked inline), signed in with a review (their review with an Edit button), and after sending
+  (a note saying the review is waiting for approval). The sign-in link carries a return path
+  (/login?next=...) that comes back to the product's review section. Only a path on this site is
+  followed: a full URL, a "//host" or a scheme is rejected (src/lib/safeUrl.js).
+- The stars are native radio buttons, so the arrow keys and the screen reader work. The focus ring
+  is drawn on the star. The existing colours, fonts and spacing are reused and the only new motion
+  is a colour change, which the site-wide prefers-reduced-motion rule already covers.
+- Server side: supabase/migrations/0032_review_gating.sql is written and NOT applied. It adds
+  review_status (default 'pending'), computes is_verified_purchase from the customer's own paid
+  orders, adds a unique index on (user_id, product_id), a CHECK on the comment length, an owner
+  update policy, and relaxes the insert policy to "any signed-in customer, for their own account".
+  A purchase is NOT compulsory: the flag marks the reviews that come from a real purchase.
+  The migration refuses to run if any customer already has two reviews for one product, and names
+  the rows instead of deleting anything.
+- Until that migration is applied the database still insists on a delivered order, so a review for
+  a product the customer has not received is refused by the database (the customer sees "Your
+  review could not be saved"). Editing a review works today through delete-then-insert, which the
+  current owner-delete policy allows; after the migration the plain update path is used.
+- Text that said a review only comes from a delivered order was changed on the reviews page, the
+  product page and the footer so it matches the new rules. Prices and branding are untouched.
+- Tests: 444 pass (27 files). New: src/lib/__tests__/reviewGating.test.js (the internal path
+  rules, the login destination, the review validation, the moderation status), src/services/
+  reviews.test.js (the insert, the update and the delete-then-insert fallback) and
+  src/components/__tests__/WriteReview.test.jsx (the four states, rendered with react-dom/server,
+  which is already installed -- no new dependency). npm run build passes.
+- NEEDS OWNER: apply supabase/migrations/0032_review_gating.sql with supabase db push after
+  reading the SQL, and merge the branch when you are happy with it. Nothing goes live on its own.
