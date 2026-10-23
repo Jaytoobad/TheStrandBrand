@@ -358,7 +358,7 @@ export async function fetchAllOrdersPaged({ status, paymentStatus, search, inclu
   // updated_at is within the 24h window.
   const orFilter = `status.not.in.(${HIDDEN_STATUSES.join(',')}),updated_at.gte.${cutoff}`;
 
-  let query = supabase.from('orders').select('*, order_items(*), order_status_history(*)').order('created_at', { ascending: false });
+  let query = supabase.from('orders').select('*, order_items(*), order_status_history(*)', { count: 'exact' }).order('created_at', { ascending: false });
   if (!includeHidden) query = query.or(orFilter);
   if (status) query = query.eq('status', status);
   if (paymentStatus) query = query.eq('payment_status', paymentStatus);
