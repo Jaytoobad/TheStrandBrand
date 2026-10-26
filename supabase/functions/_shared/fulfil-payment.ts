@@ -107,7 +107,7 @@ export async function verifyAndFulfil(reference: string) {
   // order as paid, moves stock again and sends a second confirmation SMS.
   const { data: paidOrder, error: orderUpdateError } = await supabase
     .from('orders')
-    .update({ payment_status: 'paid', status: 'paid' })
+    .update({ payment_status: 'paid', status: 'paid', paid_at: new Date().toISOString() })
     .eq('id', payment.order_id)
     .neq('payment_status', 'paid')
     .neq('payment_status', 'refunded')
