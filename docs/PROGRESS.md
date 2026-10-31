@@ -772,3 +772,13 @@
   which is already installed -- no new dependency). npm run build passes.
 - NEEDS OWNER: apply supabase/migrations/0032_review_gating.sql with supabase db push after
   reading the SQL, and merge the branch when you are happy with it. Nothing goes live on its own.
+
+## PostHog SDK update (branch posthog-self-driving/choredeps-upgrade-posthog-js-and-pin-0c666d) -- CODE DONE, EDGE DEPLOY NOT DONE
+- Website: posthog-js 1.434.9 -> 1.444.0 and @posthog/react 1.11.1 -> 1.11.3 in package.json and
+  package-lock.json. The lockfile changes only PostHog packages. npm run build passes.
+- Edge Functions: supabase/functions/_shared/posthog.ts now imports npm:posthog-node@5.61.1/edge.
+  Before, the import had no version, so each deploy took the newest release of that day.
+- Tests: 443 of 444 pass. The one failure (src/services/admin.test.js, fetchAllOrders hiding rule)
+  also fails on main without this change.
+- NEEDS OWNER: after the merge, redeploy the functions that import _shared/posthog.ts:
+  supabase functions deploy initialize-payment, verify-payment, paystack-webhook.

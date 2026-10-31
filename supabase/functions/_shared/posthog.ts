@@ -1,4 +1,4 @@
-import { PostHog } from 'npm:posthog-node/edge';
+import { PostHog } from 'npm:posthog-node@5.61.1/edge';
 
 const projectToken = Deno.env.get('POSTHOG_PROJECT_TOKEN');
 const apiHost = Deno.env.get('POSTHOG_HOST');
