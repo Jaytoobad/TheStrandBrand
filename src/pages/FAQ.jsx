@@ -2,7 +2,7 @@ import usePageMeta from '../hooks/usePageMeta';
 import { Link, useLocation } from 'react-router-dom';
 const faqs = [
   { q: 'What does made to order mean?', a: 'Your wig is prepared after your preorder is confirmed and is made to your selected specifications.' },
-  { q: 'How long will my order take?', id: 'delivery', a: 'Please allow 7-10 days for your order to be processed and prepared for dispatch. Delivery takes an additional 2–3 days.' },
+  { q: 'How long will my order take?', id: 'delivery', a: 'Please allow 7-14 business days for your order to be processed and prepared for dispatch. Delivery takes an additional 2–3 days.' },
   { q: 'How much is delivery?', a: 'The delivery fee depends on your region. Greater Accra costs the least, and your exact fee is shown at checkout as soon as you pick your region, before you pay.' },
   { q: 'What should I confirm before paying?', a: 'Check your length, colour, density, lace type, style, and any other selected specifications before placing your order.' },
   { q: 'Can I cancel or get a refund after ordering?', id: 'returns', a: 'Preordered and custom made hair orders are non refundable once payment is made and the order is confirmed. Supplier, shipping, or customs delays do not qualify for a refund.', policyLink: true },
