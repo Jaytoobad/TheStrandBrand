@@ -49,7 +49,7 @@ function TimelineCard({ orderDate, range, compact }) {
     },
     {
       icon: <DeliveryVanIcon />,
-      date: '7–10 days',
+      date: '7-14 business days',
       label: 'Processing',
     },
     {
@@ -92,7 +92,7 @@ export default function DeliveryEstimate({ compact = false, orderDate }) {
   return (
     <aside className={`delivery-estimate${compact ? ' compact' : ''}`} aria-label="Preorder preparation and delivery estimate">
       <strong>Custom made to order</strong>
-      <span>Please allow 7-10 days for your order to be processed and prepared for dispatch. Delivery takes an additional 2–3 days.</span>
+      <span>Please allow 7-14 business days for your order to be processed and prepared for dispatch. Delivery takes an additional 2–3 days.</span>
       {range && (
         <>
           <p className="estimated-delivery">

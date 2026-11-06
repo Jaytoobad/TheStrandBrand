@@ -1,6 +1,6 @@
 export const ESTIMATED_DELIVERY = {
   START_DAYS: 9,
-  END_DAYS: 13,
+  END_DAYS: 17,
 };
 
 // All arithmetic runs on the order's calendar date in Africa/Accra (UTC+0),
