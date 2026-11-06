@@ -173,7 +173,7 @@ export default function ProductDetails() {
     <div className="container section product-details">
       <div className="product-gallery">
         <div className="product-gallery-main">
-          <img src={images[activeImage]?.url} alt={product.name} />
+          <img src={images[activeImage]?.url} alt={product.name} loading="eager" decoding="async" />
         </div>
         {images.length > 1 && (
           <div className="product-gallery-thumbs">
@@ -185,7 +185,7 @@ export default function ProductDetails() {
                 aria-label={`View image ${i + 1} of ${images.length}`}
                 aria-pressed={i === activeImage}
               >
-                <img src={img.url} alt="" />
+                <img src={img.url} alt="" loading="lazy" decoding="async" />
               </button>
             ))}
           </div>

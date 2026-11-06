@@ -28,7 +28,7 @@ export default function Cart() {
         <h1>Your Cart</h1>
         {items.map((item) => (
           <div key={item.key} className="cart-item">
-            <img src={item.image || '/assets/placeholder-product.jpg'} alt={item.name} />
+            <img src={item.image || '/assets/placeholder-product.jpg'} alt={item.name} loading="lazy" decoding="async" />
             <div className="cart-item-info">
               <h3>{item.name}</h3>
               {item.variantLabel && <span className="cart-item-variant">{item.variantLabel}</span>}
