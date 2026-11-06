@@ -16,7 +16,7 @@ export const siteConfig = {
   phoneNumber: '233543022208',
   phoneDisplay: '054 302 2208',
   contactEmail: 'thestrandbrand26@gmail.com',
-  instagramUrl: 'https://instagram.com/thestrandbrand', // TODO: replace with the real Instagram handle
+  instagramUrl: 'https://instagram.com/the.strandbrand',
   tiktokUrl: 'https://tiktok.com/@the.strandbrand',
   snapchatUrl: 'https://snapchat.com/add/the.strandbrand',
 
