@@ -10,6 +10,7 @@ import DeliveryEstimate from '../components/DeliveryEstimate';
 import { useToast } from '../context/ToastContext';
 import PageLoader from '../components/PageLoader';
 import useJsonLd from '../hooks/useJsonLd';
+import usePageMeta from '../hooks/usePageMeta';
 import { thumbUrl, imageFallback } from '../lib/imageUrl';
 
 export default function ProductDetails() {
