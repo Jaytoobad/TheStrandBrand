@@ -88,6 +88,7 @@ export default function Shop() {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const firstIndex = (currentPage - 1) * PAGE_SIZE;
+  const visibleProducts = products;
 
   function updateParam(key, value) {
     const next = new URLSearchParams(searchParams);
