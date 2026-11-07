@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Pagination from '../components/Pagination';
 import ProductCard from '../components/ProductCard';
-import { fetchCategories, fetchProducts, resolveCategorySlug } from '../services/products';
+import { fetchCategories, fetchProductsPaged, resolveCategorySlug } from '../services/products';
 import { formatCategoryName } from '../config/siteConfig';
 import usePageMeta from '../hooks/usePageMeta';
 
@@ -15,6 +15,7 @@ export default function Shop() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [categories, setCategories] = useState([]);
   const [products, setProducts] = useState([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   // A failed fetch used to leave the previous result set on screen under the new
   // filter's heading, so tapping a category during a failed request showed the
@@ -61,18 +62,20 @@ export default function Shop() {
     let active = true;
     setLoading(true);
     setLoadError(false);
-    fetchProducts({
+    fetchProductsPaged({
       categorySlug: categorySlug || undefined,
       isNewArrival: filter === 'new' ? true : undefined,
       isFeatured: filter === 'bestsellers' ? true : undefined,
       search: search || undefined,
       sort,
+      page,
+      pageSize: PAGE_SIZE,
     })
-      .then((data) => { if (active) setProducts(data); })
+      .then(({ rows, total: t }) => { if (active) { setProducts(rows); setTotal(t); } })
       .catch(() => { if (active) setLoadError(true); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [categorySlug, filter, search, sort, reloadKey]);
+  }, [categorySlug, filter, search, sort, page, reloadKey]);
 
   const title = useMemo(() => {
     if (search) return `Results for "${search}"`;
@@ -82,10 +85,9 @@ export default function Shop() {
     return cat ? cat.name : 'Shop All';
   }, [search, filter, categorySlug, categories]);
 
-  const pageCount = Math.max(1, Math.ceil(products.length / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const firstIndex = (currentPage - 1) * PAGE_SIZE;
-  const visibleProducts = products.slice(firstIndex, firstIndex + PAGE_SIZE);
 
   function updateParam(key, value) {
     const next = new URLSearchParams(searchParams);

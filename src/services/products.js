@@ -19,27 +19,26 @@ export async function fetchCategories() {
   return data || [];
 }
 
-export async function fetchProducts({ categorySlug, isNewArrival, isFeatured, search, sort } = {}) {
+export async function fetchProducts({ categorySlug, isNewArrival, isFeatured, search, sort, page = 1, pageSize = 0 } = {}) {
+  const result = await fetchProductsPaged({ categorySlug, isNewArrival, isFeatured, search, sort, page, pageSize });
+  return result.rows;
+}
+
+export async function fetchProductsPaged({ categorySlug, isNewArrival, isFeatured, search, sort, page = 1, pageSize = 0 } = {}) {
   let query = supabase
     .from('products')
-    // sold_by_inches and the variants are needed so a length-priced product can
-    // show "from <cheapest length>" instead of a misleading single price or an
-    // out-of-stock badge derived from the product row.
-    .select('*, categories(name, slug, sold_by_inches), product_images(url, is_primary, sort_order), product_variants(id, price, stock)')
+    .select('*, categories(name, slug, sold_by_inches), product_images(url, is_primary, sort_order), product_variants(id, price, stock)', { count: 'exact' })
     .eq('is_active', true);
 
   if (categorySlug) {
-    // A renamed category leaves the old slug in the URL. Falling through with no
-    // filter at all would list every product in the shop under the heading for
-    // the category the customer actually chose, which is worse than showing none.
     const current = await resolveCategorySlug(categorySlug);
-    if (!current) return [];
+    if (!current) return { rows: [], total: 0 };
     const { data: target } = await supabase
       .from('categories')
       .select('id')
       .eq('slug', current)
       .maybeSingle();
-    if (!target) return [];
+    if (!target) return { rows: [], total: 0 };
     query = query.eq('category_id', target.id);
   }
   if (isNewArrival) query = query.eq('is_new_arrival', true);
@@ -53,17 +52,20 @@ export async function fetchProducts({ categorySlug, isNewArrival, isFeatured, se
     default: query = query.order('created_at', { ascending: false });
   }
 
-  const { data, error } = await query;
+  if (pageSize > 0) {
+    const from = (page - 1) * pageSize;
+    query = query.range(from, from + pageSize - 1);
+  }
+
+  const { data, error, count } = await query;
   if (error) throw error;
   const rows = data || [];
-  // Sort by the price customers actually pay, so sale items and length-priced
-  // products land in the right place. `rows` is never null here, so the spread
-  // below cannot throw "Cannot read properties of null".
-  if (sort === 'price_asc' || sort === 'price_desc') {
+  // Preserve exact client-side ordering for price modes when fetching everything.
+  if (pageSize <= 0 && (sort === 'price_asc' || sort === 'price_desc')) {
     const direction = sort === 'price_asc' ? 1 : -1;
-    return [...rows].sort((a, b) => (displayPrice(a) - displayPrice(b)) * direction);
+    return { rows: [...rows].sort((a, b) => (displayPrice(a) - displayPrice(b)) * direction), total: rows.length };
   }
-  return rows;
+  return { rows, total: count ?? rows.length };
 }
 
 // Current prices for the products in a cart, so the cart never shows an old
