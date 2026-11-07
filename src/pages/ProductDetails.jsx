@@ -10,7 +10,7 @@ import DeliveryEstimate from '../components/DeliveryEstimate';
 import { useToast } from '../context/ToastContext';
 import PageLoader from '../components/PageLoader';
 import useJsonLd from '../hooks/useJsonLd';
-import usePageMeta from '../hooks/usePageMeta';
+import { thumbUrl, imageFallback } from '../lib/imageUrl';
 
 export default function ProductDetails() {
   const { slug } = useParams();
@@ -173,7 +173,15 @@ export default function ProductDetails() {
     <div className="container section product-details">
       <div className="product-gallery">
         <div className="product-gallery-main">
-          <img src={images[activeImage]?.url} alt={product.name} loading="eager" decoding="async" />
+          <img
+            src={images[activeImage]?.url}
+            srcSet={images[activeImage]?.url ? `${thumbUrl(images[activeImage].url)} 640w, ${images[activeImage].url} 1400w` : undefined}
+            sizes="(max-width: 768px) 100vw, 50vw"
+            alt={product.name}
+            loading="eager"
+            decoding="async"
+            onError={images[activeImage]?.url ? imageFallback(images[activeImage].url, '/assets/placeholder-product.jpg') : undefined}
+          />
         </div>
         {images.length > 1 && (
           <div className="product-gallery-thumbs">
@@ -185,7 +193,7 @@ export default function ProductDetails() {
                 aria-label={`View image ${i + 1} of ${images.length}`}
                 aria-pressed={i === activeImage}
               >
-                <img src={img.url} alt="" loading="lazy" decoding="async" />
+                <img src={thumbUrl(img.url)} alt="" loading="lazy" decoding="async" onError={imageFallback(img.url, '/assets/placeholder-product.jpg')} />
               </button>
             ))}
           </div>

@@ -10,9 +10,9 @@ import {
 
 describe('estimatedDelivery', () => {
   describe('ESTIMATED_DELIVERY config', () => {
-    it('has START_DAYS = 9 and END_DAYS = 13', () => {
+    it('has START_DAYS = 9 and END_DAYS = 17', () => {
       expect(ESTIMATED_DELIVERY.START_DAYS).toBe(9);
-      expect(ESTIMATED_DELIVERY.END_DAYS).toBe(13);
+      expect(ESTIMATED_DELIVERY.END_DAYS).toBe(17);
     });
   });
 
@@ -79,20 +79,20 @@ describe('estimatedDelivery', () => {
       const result = getEstimatedDeliveryRange('2026-10-09');
       expect(result).toEqual({
         start: '18 Oct 2026',
-        end: '22 Oct 2026',
+        end: '26 Oct 2026',
       });
     });
 
     it('handles month rollover', () => {
       const result = getEstimatedDeliveryRange('2026-10-25');
       expect(result.start).toBe('3 Nov 2026');
-      expect(result.end).toBe('7 Nov 2026');
+      expect(result.end).toBe('11 Nov 2026');
     });
 
     it('handles year rollover', () => {
       const result = getEstimatedDeliveryRange('2026-12-28');
       expect(result.start).toBe('6 Jan 2027');
-      expect(result.end).toBe('10 Jan 2027');
+      expect(result.end).toBe('14 Jan 2027');
     });
 
     it('returns null for invalid date string', () => {
@@ -117,7 +117,7 @@ describe('estimatedDelivery', () => {
       const result = getEstimatedDeliveryRange('2026-10-08T19:00:00-05:00');
       expect(result).toEqual({
         start: '18 Oct 2026',
-        end: '22 Oct 2026',
+        end: '26 Oct 2026',
       });
     });
 
@@ -126,7 +126,7 @@ describe('estimatedDelivery', () => {
       const result = getEstimatedDeliveryRange('2026-10-08T23:00:00-05:00');
       expect(result).toEqual({
         start: '18 Oct 2026',
-        end: '22 Oct 2026',
+        end: '26 Oct 2026',
       });
     });
 

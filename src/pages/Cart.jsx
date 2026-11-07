@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useCart } from '../context/CartContext';
+import { thumbUrl, imageFallback } from '../lib/imageUrl';
 import { formatMoney } from '../config/siteConfig';
 import { ACCRA_REGION } from '../config/delivery';
 import DeliveryEstimate from '../components/DeliveryEstimate';
@@ -28,7 +28,7 @@ export default function Cart() {
         <h1>Your Cart</h1>
         {items.map((item) => (
           <div key={item.key} className="cart-item">
-            <img src={item.image || '/assets/placeholder-product.jpg'} alt={item.name} loading="lazy" decoding="async" />
+            <img src={thumbUrl(item.image) || '/assets/placeholder-product.jpg'} alt={item.name} loading="lazy" decoding="async" onError={item.image ? imageFallback(item.image, '/assets/placeholder-product.jpg') : undefined} />
             <div className="cart-item-info">
               <h3>{item.name}</h3>
               {item.variantLabel && <span className="cart-item-variant">{item.variantLabel}</span>}

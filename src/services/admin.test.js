@@ -357,7 +357,7 @@ describe('fetchAllOrders hiding rule', () => {
     // a different object from the same mock).
     const built = supabase.from.mock.results[0].value;
     expect(supabase.from).toHaveBeenCalledWith('orders');
-    expect(built.select).toHaveBeenCalledWith('*, order_items(*), order_status_history(*)');
+    expect(built.select).toHaveBeenCalledWith('*, order_items(*), order_status_history(*)', { count: 'exact' });
     expect(built.or).toHaveBeenCalled();
     const orArg = built.or.mock.calls[0][0];
     // Exact filter string: flat or-list, no "or(" prefix, no ".and("
