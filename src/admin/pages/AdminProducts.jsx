@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { thumbUrl, imageFallback } from '../lib/imageUrl';
+import { thumbUrl, imageFallback } from '../../lib/imageUrl';
 import { fetchAllProductsPaged, setProductActive, generateMissingThumbnails } from '../../services/admin';
 import { formatMoney, formatCategoryName } from '../../config/siteConfig';
 import { displayPrice, isSoldByLength, pricedVariants, totalStock } from '../../lib/pricing';

@@ -758,8 +758,9 @@ export async function updateDeliveryRates(changes) {
 // Generates missing thumbnails for product and category images in the product-images bucket.
 // Returns a summary: { created, existed, failed, details: [{ url, status, error }] }
 // Safe to run multiple times (skips existing thumbnails).
-export async function generateMissingThumbnails(onProgress) {
-  // 1. Collect all image URLs from product_images and categories that point to the product-images bucket.
+// Cap prevents a single run from downloading the entire catalogue; run it
+// again later to pick up what was skipped.
+export async function generateMissingThumbnails(onProgress, maxImages = 200) {
   const [{ data: productImages, error: prodErr }, { data: categories, error: catErr }] = await Promise.all([
     supabase.from('product_images').select('url'),
     supabase.from('categories').select('image_url'),
@@ -772,25 +773,21 @@ export async function generateMissingThumbnails(onProgress) {
     ...(categories || []).map((r) => r.image_url).filter(Boolean),
   ].filter((u) => u && u.includes(BUCKET_PATH) && !u.includes('.thumb.'));
 
-  // Deduplicate
-  const uniqueUrls = [...new Set(allUrls)];
+  const uniqueUrls = [...new Set(allUrls)].slice(0, maxImages);
 
   const results = { created: 0, existed: 0, failed: 0, details: [] };
   const bucket = supabase.storage.from('product-images');
 
-  // 2. Process in batches of 5
   const BATCH_SIZE = 5;
   for (let i = 0; i < uniqueUrls.length; i += BATCH_SIZE) {
     const batch = uniqueUrls.slice(i, i + BATCH_SIZE);
     await Promise.all(
       batch.map(async (fullUrl) => {
         const thumbUrl = thumbPath(fullUrl);
-        // Extract the storage path from the public URL
         const path = fullUrl.split(BUCKET_PATH)[1];
         const thumbPathStr = thumbPath(path);
 
         try {
-          // Check if thumbnail already exists (HEAD request to public URL)
           const headRes = await fetch(thumbUrl, { method: 'HEAD' });
           if (headRes.ok) {
             results.existed++;
@@ -798,16 +795,13 @@ export async function generateMissingThumbnails(onProgress) {
             return;
           }
 
-          // 3. Download the full image
           const imgRes = await fetch(fullUrl);
           if (!imgRes.ok) throw new Error(`Failed to download: ${imgRes.status}`);
           const blob = await imgRes.blob();
           const file = new File([blob], path.split('/').pop(), { type: blob.type || 'image/jpeg' });
 
-          // 4. Compress to thumbnail using same settings as uploadImageWithThumb
           const thumbFile = await compressImage(file, { maxWidth: THUMB_WIDTH, quality: 0.75 });
 
-          // 5. Upload thumbnail with upsert:false and same cacheControl
           const { error: uploadErr } = await bucket.upload(thumbPathStr, thumbFile, {
             cacheControl: IMAGE_CACHE_SECONDS,
             upsert: false,
@@ -823,7 +817,6 @@ export async function generateMissingThumbnails(onProgress) {
       }),
     );
 
-    // Report progress
     if (onProgress) {
       onProgress({
         processed: Math.min(i + BATCH_SIZE, uniqueUrls.length),

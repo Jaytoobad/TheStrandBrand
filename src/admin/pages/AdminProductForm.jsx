@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
-import { thumbUrl, imageFallback } from '../lib/imageUrl';
+import { thumbUrl, imageFallback } from '../../lib/imageUrl';
 import {
   fetchProductForEdit, saveProduct, saveProductImages, saveProductVariants,
   uploadProductImage, fetchAllCategories,
