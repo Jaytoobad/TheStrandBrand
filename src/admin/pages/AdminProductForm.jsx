@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
+import { thumbUrl, imageFallback } from '../lib/imageUrl';
 import {
   fetchProductForEdit, saveProduct, saveProductImages, saveProductVariants,
   uploadProductImage, fetchAllCategories,
@@ -421,7 +422,7 @@ const [form, setForm] = useState({
             <div className="image-list">
               {images.map((img, i) => (
                 <div key={i} className={img.is_primary ? 'image-list-item is-primary' : 'image-list-item'}>
-                  <img src={img.url} alt="" loading="lazy" decoding="async" />
+                  <img src={thumbUrl(img.url)} alt="" loading="lazy" decoding="async" />
                   {img.is_primary && <span className="image-list-badge">Main</span>}
                   <button type="button" onClick={() => removeImage(i)} aria-label={`Remove image ${i + 1}`}>&times;</button>
                   <div className="image-list-tools">

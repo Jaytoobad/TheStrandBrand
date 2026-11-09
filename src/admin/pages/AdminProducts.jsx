@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { thumbUrl, imageFallback } from '../lib/imageUrl';
 import { fetchAllProductsPaged, setProductActive, generateMissingThumbnails } from '../../services/admin';
 import { formatMoney, formatCategoryName } from '../../config/siteConfig';
 import { displayPrice, isSoldByLength, pricedVariants, totalStock } from '../../lib/pricing';
@@ -102,7 +103,7 @@ export default function AdminProducts() {
             <tbody>
               {products.map((p) => (
                 <tr key={p.id}>
-                  <td className="cell-media"><img src={p.product_images?.find((im) => im.is_primary)?.url || p.product_images?.[0]?.url || '/assets/placeholder-product.jpg'} alt="" width={40} height={40} className="admin-thumb" loading="lazy" /></td>
+                  <td className="cell-media"><img src={thumbUrl(p.product_images?.find((im) => im.is_primary)?.url || p.product_images?.[0]?.url || '/assets/placeholder-product.jpg')} alt="" width={40} height={40} className="admin-thumb" loading="lazy" /></td>
                   <td className="cell-primary">{p.name}</td>
                   <td data-label="Category">{formatCategoryName(p.categories?.name) || 'Uncategorized'}</td>
                   <td data-label="Price">
