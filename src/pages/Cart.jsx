@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useCart } from '../context/CartContext';
 import { thumbUrl, imageFallback } from '../lib/imageUrl';
 import { formatMoney } from '../config/siteConfig';
 import { ACCRA_REGION } from '../config/delivery';
