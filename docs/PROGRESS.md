@@ -772,3 +772,12 @@
   which is already installed -- no new dependency). npm run build passes.
 - NEEDS OWNER: apply supabase/migrations/0032_review_gating.sql with supabase db push after
   reading the SQL, and merge the branch when you are happy with it. Nothing goes live on its own.
+
+## Hotfix: Cart page crash (2026-11-10)
+- Since bb31f47 (Nov 7), src/pages/Cart.jsx called useCart() without its import, so every visit
+  to /cart showed the "Something went wrong" screen. The import is restored.
+- New: src/pages/__tests__/Cart.test.jsx renders the cart (empty and with items) with
+  react-dom/server. It fails without the import. No new dependency.
+- A one-off undefined-name scan of src/ (ESLint no-undef, run outside the repo) found no other
+  missing imports.
+- Tests: 446 pass (28 files). npm run build passes.
