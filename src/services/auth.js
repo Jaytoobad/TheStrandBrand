@@ -41,9 +41,13 @@ export async function updatePassword(newPassword) {
 }
 
 export async function fetchProfile(userId) {
-  const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).single();
-  if (error) throw error;
-  return data;
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('Profile fetch timed out')), 8000)
+  );
+  const query = supabase.from('profiles').select('*').eq('id', userId).single();
+  const result = await Promise.race([query, timeout]);
+  if (result.error) throw result.error;
+  return result.data;
 }
 
 export async function updateProfile(userId, updates) {
