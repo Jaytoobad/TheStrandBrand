@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { thumbUrl, imageFallback } from '../lib/imageUrl';
 import { formatMoney } from '../config/siteConfig';
 import { ACCRA_REGION } from '../config/delivery';
+import { useCart } from '../context/CartContext';
 import DeliveryEstimate from '../components/DeliveryEstimate';
 import usePageMeta from '../hooks/usePageMeta';
 import useDeliveryRates from '../hooks/useDeliveryRates';
