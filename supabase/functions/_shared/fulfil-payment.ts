@@ -43,12 +43,17 @@ export async function verifyAndFulfil(reference: string) {
   const verifyRes = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`, {
     headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}` },
   });
-  const verifyData = await verifyRes.json();
+  let verifyData: any = null;
+  try {
+    verifyData = await verifyRes.json();
+  } catch {
+    return { error: 'Paystack returned a non-JSON response.', retryable: true, orderId: payment.order_id };
+  }
   const posthogDistinctId = verifyData.data?.metadata?.posthog_distinct_id ?? null;
   const posthogSessionId = verifyData.data?.metadata?.posthog_session_id;
   const sessionProperties = posthogSessionId ? { $session_id: posthogSessionId } : {};
 
-  if (!verifyData.status || verifyData.data?.status !== 'success') {
+  if (!verifyData || !verifyData.status || verifyData.data?.status !== 'success') {
     // Only mark failed when Paystack gave a final answer. "ongoing"/"pending"
     // (e.g. Mobile Money waiting for approval) must stay pending so the
     // webhook can still confirm it a moment later.

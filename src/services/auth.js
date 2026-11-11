@@ -25,7 +25,9 @@ export async function signIn({ email, password }) {
 export async function signOut() {
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
-  if (canCapturePostHog()) posthog.reset();
+  if (canCapturePostHog()) {
+    try { posthog.reset(); } catch { /* ignore */ }
+  }
 }
 
 export async function requestPasswordReset(email) {
