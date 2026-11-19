@@ -779,3 +779,9 @@
 - Fixes: Shop results line showed the current page size instead of the catalogue total ('of 12 products' even with 50); now uses the exact total from fetchProductsPaged.
 - Tests: 444 pass (27 files). npm run build passes. Pushed 1438e42; thestrandbrand.com returns 200.
 - NEEDS OWNER: the DeliveryEstimate card says '7-14 business days + 2-3 days' but the numeric estimate (ESTIMATED_DELIVERY 9-17) is calendar days and shorter than that text implies. Customer-facing; left unchanged pending your decision.
+
+## SMS delivery-timeline fix (2026-11-19)
+- The order-confirmation SMS (and email) still said '7-10 days for processing' after the website delivery-timeline policy moved to '7-14 business days + 2-3 days'. Aligned supabase/functions/_shared/order-notifications.ts (SMS line 226 and email line 97) to '7-14 business days for processing and 2-3 days for delivery'.
+- Deployed Edge Functions order-status-notifications, paystack-webhook, erify-payment (all import the changed _shared/order-notifications.ts). Smoke-tested order-status-notifications OPTIONS ? 200.
+- Committed 29300fa and pushed to main.
+- NEEDS OWNER: none for this item.
