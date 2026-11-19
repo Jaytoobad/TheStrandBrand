@@ -160,7 +160,7 @@ export default function Shop() {
             <span aria-live="polite">
               {loading
                 ? 'Loading…'
-                : `Showing ${firstIndex + 1}–${firstIndex + visibleProducts.length} of ${products.length} product${products.length === 1 ? '' : 's'}`}
+                : `Showing ${firstIndex + 1}–${firstIndex + visibleProducts.length} of ${total} product${total === 1 ? '' : 's'}`}
             </span>
             <div className="shop-toolbar-controls">
               <select
