@@ -94,7 +94,7 @@ async function sendOrderEmail(order, items) {
   const customerName = escapeHtml(order.customer_name);
   const siteUrl = (Deno.env.get('PUBLIC_SITE_URL') || '').replace(/\/$/, '');
   const trackLink = siteUrl ? '<p><a href="' + escapeHtml(siteUrl) + '/track-order">Track your order</a></p>' : '';
-  const html = '<p>Hello ' + customerName + ',</p><p>Your payment is confirmed and we have started preparing your custom made order.</p><p><strong>Order ' + orderNumber + '</strong></p><ul>' + itemRows + '</ul><p>Please allow 7-10 days for your order to be processed and prepared for dispatch. Delivery takes an additional 2\u20133 days.</p><p>Order total: <strong>GH\u20b5' + Number(order.total).toFixed(2) + '</strong></p>' + trackLink + '<p>Thank you for choosing TheStrandBrand.</p>';
+  const html = '<p>Hello ' + customerName + ',</p><p>Your payment is confirmed and we have started preparing your custom made order.</p><p><strong>Order ' + orderNumber + '</strong></p><ul>' + itemRows + '</ul><p>Please allow 7\u201314 business days for your order to be processed and prepared for dispatch. Delivery takes an additional 2\u20133 days.</p><p>Order total: <strong>GH\u20b5' + Number(order.total).toFixed(2) + '</strong></p>' + trackLink + '<p>Thank you for choosing TheStrandBrand.</p>';
 
   // ORDER_NOTIFICATION_FROM_EMAIL may be "Name <email@domain>" — Brevo needs
   // the sender split into separate name/email fields.
@@ -223,7 +223,7 @@ async function sendCustomerOrderConfirmationSms(order) {
     'Order Number: #' + displayOrderNumber + '\n' +
     'Total: GH\u20b5' + totalFormatted + '\n' +
     'Delivery Address: ' + deliveryLocation(order) + '\n\n' +
-    'Please allow 7\u201310 days for processing and 2\u20133 days for delivery. You will receive a follow-up SMS once your order is ready for delivery.\n\n' +
+    'Please allow 7\u201314 business days for processing and 2\u20133 days for delivery. You will receive a follow-up SMS once your order is ready for delivery.\n\n' +
     'Track your order: ' + trackLink + '\n\n' +
     'Thank you for choosing TheStrandBrand!\u{1F496}';
 
