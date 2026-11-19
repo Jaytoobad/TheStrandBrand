@@ -772,3 +772,10 @@
   which is already installed -- no new dependency). npm run build passes.
 - NEEDS OWNER: apply supabase/migrations/0032_review_gating.sql with supabase db push after
   reading the SQL, and merge the branch when you are happy with it. Nothing goes live on its own.
+
+## Crosscheck pass (2026-11-19)
+- Static check: every hook/import used is imported; every named import exists as an export; no broken relative paths. Verified with a repo scan script.
+- Runtime check: loaded every public route plus all admin/account routes in a headless browser. All render with no page errors and correct auth redirects.
+- Fixes: Shop results line showed the current page size instead of the catalogue total ('of 12 products' even with 50); now uses the exact total from fetchProductsPaged.
+- Tests: 444 pass (27 files). npm run build passes. Pushed 1438e42; thestrandbrand.com returns 200.
+- NEEDS OWNER: the DeliveryEstimate card says '7-14 business days + 2-3 days' but the numeric estimate (ESTIMATED_DELIVERY 9-17) is calendar days and shorter than that text implies. Customer-facing; left unchanged pending your decision.
