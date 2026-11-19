@@ -30,28 +30,38 @@ export function AuthProvider({ children }) {
   }
 
   useEffect(() => {
+    let cancelled = false;
+    const sessionTimeout = setTimeout(() => {
+      if (cancelled) return;
+      // Supabase never answered — treat the session as absent so the rest of
+      // the app renders instead of spinning forever on one hung request.
+      setUser(null);
+      setProfile(null);
+      setProfileFor(null);
+      setErrorReporterToken(null);
+      setLoading(false);
+    }, 8000);
+
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (cancelled) return;
+      clearTimeout(sessionTimeout);
       setUser(session?.user ?? null);
-      // Cached here rather than read inside the error reporter: an error during
-      // page unload has no time to await a session lookup, and without the token
-      // the report is filed anonymously.
-      //
-      // This has to live INSIDE the callback. It used to sit in the effect body,
-      // where `session` was never declared — so it silently resolved to the
-      // global `window.session` (a SessionStorage object), `.access_token` was
-      // undefined, and the token was reset to null on every initial load,
-      // defeating the caching this line exists to provide.
       setErrorReporterToken(session?.access_token ?? null);
       loadProfile(session?.user ?? null).finally(() => setLoading(false));
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (cancelled) return;
       setErrorReporterToken(session?.access_token ?? null);
       setUser(session?.user ?? null);
       loadProfile(session?.user ?? null);
     });
 
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      cancelled = true;
+      clearTimeout(sessionTimeout);
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   const isAdmin = profile?.role === 'admin';
