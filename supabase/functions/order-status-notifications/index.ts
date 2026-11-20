@@ -1,3 +1,10 @@
+// ============================================================================
+// EDGE FUNCTION: order-status-notifications
+// ============================================================================
+// Called by the admin dashboard when an order's status changes (packaged,
+// delivered, cancelled, refunded, expired) so the customer gets an SMS/email.
+// ============================================================================
+
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 import { allowRequest, clientIdentifier } from '../_shared/rate-limit.ts';
 import { sendOrderStatusNotifications } from '../_shared/order-notifications.ts';
@@ -14,6 +21,36 @@ function json(body: unknown, status = 200) {
   });
 }
 
+// Verify the caller's Supabase JWT and require an admin session.
+// Returns { ok: true, user } on success, or { error, status } on failure.
+async function requireAdmin(authHeader: string | null) {
+  const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  if (!token) return { error: 'Unauthorized', status: 401 };
+
+  // Validate the caller's session token.
+  const authClient = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_ANON_KEY')!,
+    { global: { headers: { Authorization: `Bearer ${token}` } } }
+  );
+  const { data: { user }, error } = await authClient.auth.getUser();
+  if (error || !user) return { error: 'Unauthorized', status: 401 };
+
+  // Only admins may trigger customer notifications (SMS/email blast surface).
+  const serviceClient = createClient(
+    Deno.env.get('SUPABASE_URL')!,
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  );
+  const { data: profile } = await serviceClient
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .single();
+  if (!profile || profile.role !== 'admin') return { error: 'Forbidden', status: 403 };
+
+  return { ok: true, user };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
@@ -22,6 +59,9 @@ Deno.serve(async (req) => {
     { scope: 'order_status_notify_ip', max: 100, windowSeconds: 3600, identifier: clientIdentifier(req) },
   ]));
   if (rateLimited) return json({ error: 'Too many requests' }, 429);
+
+  const authResult = await requireAdmin(req.headers.get('authorization'));
+  if (authResult.status !== 200) return json({ error: authResult.error }, authResult.status);
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,

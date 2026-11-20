@@ -785,3 +785,10 @@
 - Deployed Edge Functions order-status-notifications, paystack-webhook, erify-payment (all import the changed _shared/order-notifications.ts). Smoke-tested order-status-notifications OPTIONS ? 200.
 - Committed 29300fa and pushed to main.
 - NEEDS OWNER: none for this item.
+
+## SMS notification auth gate (2026-11-20)
+- supabase/functions/order-status-notifications/index.ts was open to anyone: rate-limited but not auth-gated, so an attacker could trigger SMS/email blasts to any customer by guessing orderIds. Added JWT verification: the caller must present a valid Supabase session (Bearer token) and the matching profiles.role must be dmin. Unauthenticated or non-admin calls now return 401/403. Frontend updateOrderStatus (src/services/admin.js) already sends the Bearer token, so legitimate admin use is unaffected.
+- Smoke-tested live function: no-auth and invalid-token POSTs both return 401.
+- Deployed order-status-notifications Edge Function to project orsipouxwpxowsgzgjxf. Build + 444 tests pass.
+- Remaining (lower risk, not code-fixable here): Storage bucket MIME/size limits and RLS audit — RLS policies already present (migrations 0001/0010/0012) and orders are not publicly selectable.
+
