@@ -239,9 +239,21 @@ const [form, setForm] = useState({
       // the end threw away the ones that already worked whenever a later file
       // failed to compress, leaving orphaned files in storage with nothing in
       // the form.
+      const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+      const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+      const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB, matches the storage bucket limit
       for (const file of files) {
-        if (!file.type.startsWith('image/')) { showToast(`${file.name} is not an image.`, 'error'); continue; }
-        if (file.size > 15 * 1024 * 1024) { showToast(`${file.name} is larger than 15MB.`, 'error'); continue; }
+        const nameLower = file.name.toLowerCase();
+        const hasAllowedExtension = ALLOWED_EXTENSIONS.some((ext) => nameLower.endsWith(ext));
+        const hasAllowedMime = ALLOWED_IMAGE_TYPES.includes(file.type);
+        if (!hasAllowedMime || !hasAllowedExtension) {
+          showToast(`${file.name} is not a supported image type.`, 'error');
+          continue;
+        }
+        if (file.size > MAX_FILE_SIZE) {
+          showToast(`${file.name} is larger than 10 MB.`, 'error');
+          continue;
+        }
         try {
           const compressed = await compressImage(file);
           const url = await uploadProductImage(compressed, tempId);
