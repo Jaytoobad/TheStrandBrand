@@ -792,3 +792,9 @@
 - Deployed order-status-notifications Edge Function to project orsipouxwpxowsgzgjxf. Build + 444 tests pass.
 - Remaining (lower risk, not code-fixable here): Storage bucket MIME/size limits and RLS audit — RLS policies already present (migrations 0001/0010/0012) and orders are not publicly selectable.
 
+
+## Storage bucket security hardening (2026-11-20)
+- supabase/migrations/0035_storage_product_images_bucket.sql (NEW): defines the product-images storage bucket declaratively (was created manually in the dashboard, not version-controlled). Sets public=true (customers view product images), 10 MB file size limit, image MIME types only (jpeg/png/webp/gif). Adds RLS policies on storage.objects: public read, authenticated insert, owner-only update/delete. Idempotent (ON CONFLICT / IF NOT EXISTS). NEEDS OWNER: apply with supabase db push after reviewing the SQL — this is a database change.
+- src/admin/pages/AdminProductForm.jsx (handleImageUpload): replaced the loose ile.type.startsWith('image/') check with an explicit allowed MIME type list + allowed file extension list (.jpg/.jpeg/.png/.webp/.gif), and aligned the client-side size limit to 10 MB (matches the bucket). Server-side enforcement lives in the bucket config via the migration.
+- Build + 444 tests pass. Committed 072e880 and pushed to main.
+
