@@ -798,3 +798,9 @@
 - src/admin/pages/AdminProductForm.jsx (handleImageUpload): replaced the loose ile.type.startsWith('image/') check with an explicit allowed MIME type list + allowed file extension list (.jpg/.jpeg/.png/.webp/.gif), and aligned the client-side size limit to 10 MB (matches the bucket). Server-side enforcement lives in the bucket config via the migration.
 - Build + 444 tests pass. Committed 072e880 and pushed to main.
 
+
+## Storage migration applied to live DB (2026-11-20)
+- supabase/migrations/0035_storage_product_images_bucket.sql applied to live project orsipouxwpxowsgzgjxf via supabase db push. Defines product-images bucket declaratively: public=true, 10 MB limit, image MIME types only (jpeg/png/webp/gif).
+- NOTE: Storage object RLS policies (insert/update/delete ownership) could NOT be created via direct SQL — storage.objects is owned by Supabase, not by the connecting role (must be owner of table objects). Those policies must be configured in the Supabase Dashboard under Storage -> product-images -> Policies, or via the Storage API. Bucket-level enforcement (mime types, size limit, public flag) IS now applied.
+- Committed 22b4453 and pushed to main.
+
