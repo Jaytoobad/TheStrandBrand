@@ -1,15 +1,16 @@
 import { Link } from 'react-router-dom';
+import { useContext } from 'react';
 import { thumbUrl, imageFallback } from '../lib/imageUrl';
 import { formatMoney } from '../config/siteConfig';
 import { ACCRA_REGION } from '../config/delivery';
-import { useCart } from '../context/CartContext';
+import { CartContext } from '../context/CartContext';
 import DeliveryEstimate from '../components/DeliveryEstimate';
 import usePageMeta from '../hooks/usePageMeta';
 import useDeliveryRates from '../hooks/useDeliveryRates';
 
 export default function Cart() {
   usePageMeta('Cart', 'Review your cart items and proceed to checkout.');
-  const { items, updateQuantity, removeItem, subtotal } = useCart();
+  const { items, updateQuantity, removeItem, subtotal } = useContext(CartContext);
   // The fee depends on the region, which is chosen at checkout.
   const { feeByRegion, lowestFee } = useDeliveryRates();
   const accraFee = feeByRegion[ACCRA_REGION];

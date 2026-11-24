@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, useContext } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { useCart } from '../context/CartContext';
+import { CartContext } from '../context/CartContext';
 import { siteConfig } from '../config/siteConfig';
 
 export default function Navbar() {
@@ -9,7 +9,7 @@ export default function Navbar() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchValue, setSearchValue] = useState('');
   const { user } = useAuth();
-  const { itemCount } = useCart();
+  const { itemCount } = useContext(CartContext);
   const navigate = useNavigate();
 
   function submitSearch(e) {

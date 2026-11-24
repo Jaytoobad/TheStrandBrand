@@ -11,6 +11,8 @@ const STORAGE_KEY = 'tsb_cart_v1';
 
 const CartContext = createContext(null);
 
+export { CartContext };
+
 function loadCart() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);

@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useContext } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { useCart } from '../context/CartContext';
+import { CartContext } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { formatMoney } from '../config/siteConfig';

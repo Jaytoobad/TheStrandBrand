@@ -1,9 +1,9 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useContext } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { fetchProductBySlug, fetchApprovedReviews } from '../services/products';
 import { formatCategoryName, formatMoney, getPublicSiteUrl } from '../config/siteConfig';
 import posthog, { canCapturePostHog } from '../lib/posthog';
-import { useCart } from '../context/CartContext';
+import { CartContext } from '../context/CartContext';
 import { isSoldByLength, unitPriceFor, displayPrice, lengthLabel, variantPrice, totalStock } from '../lib/pricing';
 import { absoluteUrl, productGraph } from '../lib/structuredData';
 import DeliveryEstimate from '../components/DeliveryEstimate';
@@ -22,7 +22,7 @@ export default function ProductDetails() {
   const [activeImage, setActiveImage] = useState(0);
   const [selectedOptions, setSelectedOptions] = useState({});
   const [quantity, setQuantity] = useState(1);
-  const { addItem } = useCart();
+  const { addItem } = useContext(CartContext);
   const { showToast } = useToast();
 
   // The product's photos with the one marked "Main" first, which is the photo the
