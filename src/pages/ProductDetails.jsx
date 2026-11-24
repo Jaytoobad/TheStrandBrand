@@ -7,7 +7,7 @@ import { CartContext } from '../context/CartContext';
 import { isSoldByLength, unitPriceFor, displayPrice, lengthLabel, variantPrice, totalStock } from '../lib/pricing';
 import { absoluteUrl, productGraph } from '../lib/structuredData';
 import DeliveryEstimate from '../components/DeliveryEstimate';
-import { useToast } from '../context/ToastContext';
+import { ToastContext } from '../context/ToastContext';
 import PageLoader from '../components/PageLoader';
 import useJsonLd from '../hooks/useJsonLd';
 import usePageMeta from '../hooks/usePageMeta';
@@ -23,7 +23,7 @@ export default function ProductDetails() {
   const [selectedOptions, setSelectedOptions] = useState({});
   const [quantity, setQuantity] = useState(1);
   const { addItem } = useContext(CartContext);
-  const { showToast } = useToast();
+  const { showToast } = useContext(ToastContext);
 
   // The product's photos with the one marked "Main" first, which is the photo the
   // rest of the storefront shows (see ProductCard). The same list feeds the link

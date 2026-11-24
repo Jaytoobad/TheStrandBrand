@@ -1,8 +1,8 @@
 import { useEffect, useState, useContext } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { CartContext } from '../context/CartContext';
-import { useAuth } from '../context/AuthContext';
-import { useToast } from '../context/ToastContext';
+import { AuthContext } from '../context/AuthContext';
+import { ToastContext } from '../context/ToastContext';
 import { formatMoney } from '../config/siteConfig';
 import usePageMeta from '../hooks/usePageMeta';
 import { initializePayment } from '../services/orders';
@@ -58,8 +58,8 @@ function storeHandoff(value) {
 export default function Checkout() {
   usePageMeta('Checkout', 'Complete your purchase and get your order delivered.');
   const { items, subtotal, clearCart } = useContext(CartContext);
-  const { user, profile } = useAuth();
-  const { showToast } = useToast();
+  const { user, profile } = useContext(AuthContext);
+  const { showToast } = useContext(ToastContext);
   const navigate = useNavigate();
   const { rates, feeByRegion, refresh: refreshRates } = useDeliveryRates();
   const [submitting, setSubmitting] = useState(false);

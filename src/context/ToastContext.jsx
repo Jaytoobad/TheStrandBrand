@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useState } from 'react';
 
 const ToastContext = createContext(null);
 
+export { ToastContext };
+
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
 

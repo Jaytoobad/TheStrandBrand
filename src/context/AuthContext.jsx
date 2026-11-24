@@ -6,6 +6,8 @@ import { fetchProfile } from '../services/auth';
 
 const AuthContext = createContext(null);
 
+export { AuthContext };
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
