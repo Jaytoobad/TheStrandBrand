@@ -804,3 +804,11 @@
 - NOTE: Storage object RLS policies (insert/update/delete ownership) could NOT be created via direct SQL — storage.objects is owned by Supabase, not by the connecting role (must be owner of table objects). Those policies must be configured in the Supabase Dashboard under Storage -> product-images -> Policies, or via the Storage API. Bucket-level enforcement (mime types, size limit, public flag) IS now applied.
 - Committed 22b4453 and pushed to main.
 
+
+## Cart/useCart crash fix (2026-11-24)
+- Root cause: Rollup tree-shaking split CartContext across chunks. main.jsx imports only CartProvider from CartContext, so Rollup tree-shakes useCart (and useAuth, useToast) out of the main chunk. Lazy-loaded pages (Cart, Checkout, ProductDetails) that import those hooks from CartContext/AuthContext/ToastContext get undefined at runtime ? TypeError: useCart is not defined crash inside Suspense boundary.
+- Fix: Export CartContext, AuthContext, ToastContext from their respective context files. Changed lazy-loaded pages to use useContext(ContextObject) directly instead of the useXxx() hook wrappers. This bypasses the tree-shaking issue because the context object (a value) is co-located with the Provider component in the main chunk.
+- Files changed: src/context/CartContext.jsx, src/context/AuthContext.jsx, src/context/ToastContext.jsx (add context exports), src/pages/Cart.jsx, src/pages/Checkout.jsx, src/pages/ProductDetails.jsx, src/components/Navbar.jsx (use useContext instead of hooks).
+- Verified: Build passes, 444 tests pass, all 19 public routes + all 12 product pages load with zero errors on thestrandbrand.com.
+- Committed 322c37e and pushed to main.
+
