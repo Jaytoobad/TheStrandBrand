@@ -57,7 +57,7 @@ function storeHandoff(value) {
 
 export default function Checkout() {
   usePageMeta('Checkout', 'Complete your purchase and get your order delivered.');
-  const { items, subtotal, clearCart } = useCart();
+  const { items, subtotal, clearCart } = useContext(CartContext);
   const { user, profile } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
