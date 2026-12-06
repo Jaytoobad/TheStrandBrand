@@ -81,7 +81,7 @@
   /* ------------------------------------------------------------------ */
   var CSS = [
     ".xm-layer{position:fixed;inset:0;pointer-events:none;z-index:2147482980;overflow:hidden}",
-    ".xm-garland{position:fixed;top:0;left:0;right:0;height:64px;pointer-events:none;z-index:2147482990;overflow:hidden}",
+    ".xm-garland{position:fixed;top:70px;left:0;right:0;height:64px;pointer-events:none;z-index:2147482990;overflow:hidden}",
     ".xm-bulb{position:absolute;width:6px;height:10px;border-radius:50% 50% 55% 55%;opacity:.8;animation:xm-glow 3.6s ease-in-out infinite}",
     ".xm-bulb::before{content:'';position:absolute;top:-3px;left:1px;width:4px;height:4px;background:#46504a;border-radius:1px}",
     "@keyframes xm-glow{0%,100%{opacity:.5;filter:brightness(.9)}50%{opacity:.95;filter:brightness(1.2)}}",
