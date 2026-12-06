@@ -10,7 +10,6 @@ import ErrorBoundary from './components/ErrorBoundary';
 import posthog, { initializePostHog } from './lib/posthog';
 import { initErrorReporter } from './lib/errorReporter';
 import './styles/globals.css';
-import './components/seasonal.css';
 
 initializePostHog();
 // First-party error reporting. Registered before React mounts so an error thrown
