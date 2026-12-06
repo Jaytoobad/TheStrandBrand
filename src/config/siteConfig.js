@@ -27,6 +27,10 @@ export const siteConfig = {
   // Shorter line shown on phones so the bar stays on one line
   announcementBarShort: 'Premium Wigs • Delivered To Your Door',
 
+  // Seasonal announcement (shown on the shop bar when Christmas theme is active)
+  announcementBarChristmas: 'Merry Christmas! • Book early — December slots fill fast',
+  announcementBarChristmasShort: 'Merry Christmas! • Book your December slot',
+
   // Delivery fees are per region and edited in Admin → Settings
   // (database table `delivery_rates`). Fallback values: src/config/delivery.js
 

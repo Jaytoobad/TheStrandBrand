@@ -194,6 +194,21 @@ html, body { overflow-x: hidden; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  z-index: 2147483000;
+}
+.announcement-full--christmas,
+.announcement-short--christmas {
+  display: none;
+}
+html[data-season='christmas'] .announcement-full,
+html[data-season='christmas'] .announcement-short {
+  display: none;
+}
+html[data-season='christmas'] .announcement-full--christmas {
+  display: inline;
+}
+html[data-season='christmas'] .announcement-short--christmas {
+  display: inline;
 }
 .announcement-short { display: none; }
 @media (max-width: 640px) {

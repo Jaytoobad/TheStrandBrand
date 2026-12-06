@@ -29,7 +29,9 @@ export default function Navbar() {
     <>
       <div className="announcement-bar">
         <span className="announcement-full">{siteConfig.announcementBar}</span>
+        <span className="announcement-full announcement-full--christmas">{siteConfig.announcementBarChristmas}</span>
         <span className="announcement-short" aria-hidden="true">{siteConfig.announcementBarShort}</span>
+        <span className="announcement-short announcement-short--christmas" aria-hidden="true">{siteConfig.announcementBarChristmasShort}</span>
       </div>
 
       <header className="navbar">
