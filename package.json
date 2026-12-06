@@ -24,6 +24,7 @@
     "react-router-dom": "^7.18.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@vitejs/plugin-react": "^6.1.1",
     "sharp": "^0.35.5",
     "supabase": "^2.120.0",

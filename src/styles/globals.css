@@ -195,6 +195,7 @@ html, body { overflow-x: hidden; }
   overflow: hidden;
   text-overflow: ellipsis;
   z-index: 2147483000;
+  position: relative;
 }
 .announcement-full--christmas,
 .announcement-short--christmas {
