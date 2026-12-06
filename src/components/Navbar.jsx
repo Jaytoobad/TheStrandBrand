@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { CartContext } from '../context/CartContext';
 import { siteConfig } from '../config/siteConfig';
+import { SeasonalLights } from './SeasonalLights';
 
 export default function Navbar() {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -76,6 +77,7 @@ export default function Navbar() {
             <button type="submit" className="btn btn-primary btn-sm">Search</button>
           </form>
         )}
+        <SeasonalLights />
       </header>
 
       <div className={`drawer-overlay ${drawerOpen ? 'open' : ''}`} onClick={() => setDrawerOpen(false)} />

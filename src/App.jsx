@@ -4,6 +4,8 @@ import Layout from './components/Layout';
 import ProtectedRoute from './components/ProtectedRoute';
 import AdminRoute from './components/AdminRoute';
 import PageLoader from './components/PageLoader';
+import SeasonalThemeProvider from './components/SeasonalThemeProvider';
+import SeasonalSnow from './components/SeasonalSnow';
 
 // Home is the most common landing page, so it ships in the main bundle.
 // Every other page is split into its own chunk and loaded on first visit.
@@ -56,62 +58,62 @@ const AdminSettings = lazy(() => import('./admin/pages/AdminSettings'));
 
 export default function App() {
   return (
-    // Layout and AdminLayout have their own Suspense around <Outlet />, so the
-    // navbar/sidebar stay on screen while a page chunk loads. This outer one
-    // covers the admin shell and admin login.
-    <Suspense fallback={<PageLoader />}>
-      <Routes>
-        {/* Customer-facing site */}
-        <Route element={<Layout />}>
-          <Route path="/" element={<Home />} />
-          <Route path="/shop" element={<Shop />} />
-          <Route path="/product/:slug" element={<ProductDetails />} />
-          <Route path="/cart" element={<Cart />} />
-          <Route path="/checkout" element={<Checkout />} />
-          <Route path="/order-confirmation/:orderNumber" element={<OrderConfirmation />} />
-          <Route path="/track-order" element={<TrackOrder />} />
-          <Route path="/reviews" element={<Reviews />} />
-          <Route path="/about" element={<About />} />
-          <Route path="/faq" element={<FAQ />} />
-          <Route path="/contact" element={<Contact />} />
-          <Route path="/privacy-policy" element={<PrivacyPolicy />} />
-          <Route path="/cookie-policy" element={<CookiePolicy />} />
-          <Route path="/refund-policy" element={<RefundPolicy />} />
-          <Route path="/terms" element={<Terms />} />
+    <SeasonalThemeProvider>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          {/* Customer-facing site */}
+          <Route element={<Layout />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/shop" element={<Shop />} />
+            <Route path="/product/:slug" element={<ProductDetails />} />
+            <Route path="/cart" element={<Cart />} />
+            <Route path="/checkout" element={<Checkout />} />
+            <Route path="/order-confirmation/:orderNumber" element={<OrderConfirmation />} />
+            <Route path="/track-order" element={<TrackOrder />} />
+            <Route path="/reviews" element={<Reviews />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/faq" element={<FAQ />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+            <Route path="/cookie-policy" element={<CookiePolicy />} />
+            <Route path="/refund-policy" element={<RefundPolicy />} />
+            <Route path="/terms" element={<Terms />} />
 
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/reset-password" element={<ResetPassword />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/register" element={<Register />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
 
-          <Route path="/account" element={<ProtectedRoute><AccountOverview /></ProtectedRoute>} />
-          <Route path="/account/orders" element={<ProtectedRoute><AccountOrders /></ProtectedRoute>} />
-          <Route path="/account/orders/:id" element={<ProtectedRoute><AccountOrderDetails /></ProtectedRoute>} />
-          <Route path="/account/wishlist" element={<ProtectedRoute><AccountWishlist /></ProtectedRoute>} />
-          <Route path="/account/profile" element={<ProtectedRoute><AccountProfile /></ProtectedRoute>} />
-          <Route path="/account/addresses" element={<ProtectedRoute><AccountAddresses /></ProtectedRoute>} />
+            <Route path="/account" element={<ProtectedRoute><AccountOverview /></ProtectedRoute>} />
+            <Route path="/account/orders" element={<ProtectedRoute><AccountOrders /></ProtectedRoute>} />
+            <Route path="/account/orders/:id" element={<ProtectedRoute><AccountOrderDetails /></ProtectedRoute>} />
+            <Route path="/account/wishlist" element={<ProtectedRoute><AccountWishlist /></ProtectedRoute>} />
+            <Route path="/account/profile" element={<ProtectedRoute><AccountProfile /></ProtectedRoute>} />
+            <Route path="/account/addresses" element={<ProtectedRoute><AccountAddresses /></ProtectedRoute>} />
 
-          <Route path="*" element={<NotFound />} />
-        </Route>
+            <Route path="*" element={<NotFound />} />
+          </Route>
 
-        {/* Admin */}
-        <Route path="/admin/login" element={<AdminLogin />} />
-        <Route path="/admin" element={<AdminRoute><AdminLayout /></AdminRoute>}>
-          <Route index element={<AdminDashboard />} />
-          <Route path="products" element={<AdminProducts />} />
-          <Route path="products/new" element={<AdminProductForm />} />
-          <Route path="products/:id/edit" element={<AdminProductForm />} />
-          <Route path="categories" element={<AdminCategories />} />
-          <Route path="inventory" element={<AdminInventory />} />
-          <Route path="orders" element={<AdminOrders />} />
-          <Route path="orders/:id" element={<AdminOrderDetails />} />
-          <Route path="customers" element={<AdminCustomers />} />
-          <Route path="reviews" element={<AdminReviews />} />
-          <Route path="errors" element={<AdminErrors />} />
-          <Route path="analytics" element={<AdminAnalytics />} />
-          <Route path="settings" element={<AdminSettings />} />
-        </Route>
-      </Routes>
-    </Suspense>
+          {/* Admin */}
+          <Route path="/admin/login" element={<AdminLogin />} />
+          <Route path="/admin" element={<AdminRoute><AdminLayout /></AdminRoute>}>
+            <Route index element={<AdminDashboard />} />
+            <Route path="products" element={<AdminProducts />} />
+            <Route path="products/new" element={<AdminProductForm />} />
+            <Route path="products/:id/edit" element={<AdminProductForm />} />
+            <Route path="categories" element={<AdminCategories />} />
+            <Route path="inventory" element={<AdminInventory />} />
+            <Route path="orders" element={<AdminOrders />} />
+            <Route path="orders/:id" element={<AdminOrderDetails />} />
+            <Route path="customers" element={<AdminCustomers />} />
+            <Route path="reviews" element={<AdminReviews />} />
+            <Route path="errors" element={<AdminErrors />} />
+            <Route path="analytics" element={<AdminAnalytics />} />
+            <Route path="settings" element={<AdminSettings />} />
+          </Route>
+        </Routes>
+        <SeasonalSnow />
+      </Suspense>
+    </SeasonalThemeProvider>
   );
 }
