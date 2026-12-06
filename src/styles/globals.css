@@ -211,10 +211,7 @@ html[data-season='christmas'] .announcement-full--christmas {
 html[data-season='christmas'] .announcement-short--christmas {
   display: inline;
 }
-/* Push seasonal garland down below announcement bar + navbar so it never covers them */
-html[data-season] .xm-garland {
-  top: 70px;
-}
+/* Garland stays at top; announcement bar sits on top via z-index */
 .announcement-short { display: none; }
 @media (max-width: 640px) {
   .announcement-bar { font-size: 0.7rem; letter-spacing: 0.04em; padding: 7px 12px; }
@@ -349,7 +346,60 @@ html[data-season] .xm-garland {
 }
 .whatsapp-fab:hover { transform: scale(1.06); }
 
-/* ============================= HERO ============================= */
+/* ============================= SEASONAL CHRISTMAS THEME ============================= */
+html[data-season='christmas'] .btn-primary {
+  background: linear-gradient(180deg, #c9a24a, #b3202f);
+  border-color: var(--sbc-gold);
+  color: #fff;
+}
+
+html[data-season='christmas'] .btn-primary:hover {
+  background: linear-gradient(180deg, #d4b48a, #d12a3a);
+  box-shadow: 0 0 12px rgba(201, 162, 74, 0.4);
+}
+
+html[data-season='christmas'] .btn-primary:active {
+  transform: translateY(1px);
+  box-shadow: 0 0 6px rgba(201, 162, 74, 0.6);
+}
+
+html[data-season='christmas'] .btn-primary svg {
+  filter: drop-shadow(0 0 6px rgba(201, 162, 74, 0.6));
+}
+
+html[data-season='christmas'] .btn-secondary {
+  border-color: var(--sbc-gold);
+  color: var(--sbc-gold);
+}
+
+html[data-season='christmas'] .btn-secondary:hover {
+  background: var(--sbc-gold);
+  color: #fff;
+}
+
+html[data-season='christmas'] .btn-link {
+  color: var(--sbc-gold);
+}
+
+html[data-season='christmas'] .btn-link:hover {
+  color: #c9a24a;
+  text-decoration: underline;
+}
+
+/* Sparkle animation on buttons during Christmas */
+html[data-season='christmas'] .btn-primary::after {
+  content: '✨';
+  margin-left: 6px;
+  font-size: 0.85em;
+  animation: sparkle 2s ease-in-out infinite;
+}
+
+@keyframes sparkle {
+  0%, 100% { opacity: 0.5; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.3); }
+}
+
+/* ---------- HERO ============================= */
 .hero {
   position: relative;
   min-height: 560px;
