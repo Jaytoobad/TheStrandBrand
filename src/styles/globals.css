@@ -313,15 +313,20 @@ html, body { overflow-x: hidden; }
   position: fixed;
   bottom: 22px;
   left: 22px;
-  z-index: 150;
+  z-index: 2147482996;
   width: 54px; height: 54px;
   background: var(--color-whatsapp);
   border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
   box-shadow: var(--shadow-md);
   transition: transform var(--transition-fast);
+  pointer-events: auto;
 }
- @media (max-width: 640px) { .whatsapp-fab { width: 46px; height: 46px; bottom: 16px; left: 16px; } .whatsapp-fab svg { width: 20px; height: 20px; } } 
+ @media (max-width: 640px) { 
+  .whatsapp-fab { width: 46px; height: 46px; bottom: 16px; left: 16px; } 
+  .whatsapp-fab svg { width: 20px; height: 20px; } 
+  .whatsapp-fab { z-index: 2147482996; pointer-events: auto; }
+}
 .whatsapp-fab:hover { transform: scale(1.06); }
 
 /* ============================= HERO ============================= */
