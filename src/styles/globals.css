@@ -210,6 +210,10 @@ html[data-season='christmas'] .announcement-full--christmas {
 html[data-season='christmas'] .announcement-short--christmas {
   display: inline;
 }
+/* Push seasonal garland down below announcement bar + navbar so it never covers them */
+html[data-season] .xm-garland {
+  top: 70px;
+}
 .announcement-short { display: none; }
 @media (max-width: 640px) {
   .announcement-bar { font-size: 0.7rem; letter-spacing: 0.04em; padding: 7px 12px; }
